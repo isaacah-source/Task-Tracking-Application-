@@ -37,7 +37,11 @@ export interface Store {
    * is asked for one and `fn` runs again with it. Errors become messages. Returns undefined
    * when the change did not happen.
    */
-  run: <T>(fn: (reason: string) => Promise<T>, success?: string) => Promise<T | undefined>;
+  /**
+   * Runs one person action: asks for a reason when a date change needs one, shows problems,
+   * and records the action for "Undo last action" unless `undoable` is false (autosaves).
+   */
+  run: <T>(fn: (reason: string) => Promise<T>, success?: string, opts?: { undoable?: boolean }) => Promise<T | undefined>;
   refresh: () => Promise<void>;
   toast: (text: string) => void;
   signOut: () => void;
@@ -118,8 +122,9 @@ export function DataProvider(props: {
     });
 
   const run = useCallback(
-    async <T,>(fn: (reason: string) => Promise<T>, success?: string): Promise<T | undefined> => {
+    async <T,>(fn: (reason: string) => Promise<T>, success?: string, opts?: { undoable?: boolean }): Promise<T | undefined> => {
       busy.current++;
+      repo.startAction();
       try {
         let why = "";
         for (;;) {
@@ -145,10 +150,11 @@ export function DataProvider(props: {
         else setProblems([(e as Error).message || "Something went wrong."]);
         return undefined;
       } finally {
+        repo.finishAction(opts?.undoable ?? true);
         busy.current--;
       }
     },
-    [publish, toast],
+    [publish, toast, repo],
   );
 
   const switchUser = useMemo(

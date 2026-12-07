@@ -171,7 +171,8 @@ function MeetingRoom({ meeting, onLeave, canEdit }: { meeting: MeetingNote; onLe
     setSaved(false);
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
-      await run(() => repo.updateMeeting(meeting.id, { notes }));
+      // Autosave: not an action to undo, or every pause in typing would be one.
+      await run(() => repo.updateMeeting(meeting.id, { notes }), undefined, { undoable: false });
       setSaved(true);
     }, 1200);
     return () => clearTimeout(timer.current);
