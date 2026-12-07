@@ -4,6 +4,7 @@
 
 import type { Dependency, ID, Task } from "./types";
 import { addDays, daysBetween, formatShort } from "./dates";
+import { isClosed } from "./types";
 
 export function predecessorIds(taskId: ID, deps: Dependency[]): ID[] {
   return deps.filter((d) => d.successorId === taskId).map((d) => d.predecessorId);
@@ -34,11 +35,11 @@ export function blockers(task: Task, tasks: Task[], deps: Dependency[]): Task[] 
   const byId = new Map(tasks.map((t) => [t.id, t]));
   return predecessorIds(task.id, deps)
     .map((id) => byId.get(id))
-    .filter((t): t is Task => !!t && t.status !== "done");
+    .filter((t): t is Task => !!t && !isClosed(t.status));
 }
 
 export function isBlocked(task: Task, tasks: Task[], deps: Dependency[]): boolean {
-  return task.status !== "done" && blockers(task, tasks, deps).length > 0;
+  return !isClosed(task.status) && blockers(task, tasks, deps).length > 0;
 }
 
 /** Ids of every blocked task, for list views. */
@@ -88,7 +89,7 @@ export function earliestStart(taskId: ID, tasks: Task[], deps: Dependency[]): st
 
 /** When a task finished, or is due to: the day it was marked done, else its due date. */
 export function finishDate(t: Task): string | null {
-  if (t.status === "done" && t.completedAt) return t.completedAt.slice(0, 10);
+  if (isClosed(t.status) && t.completedAt) return t.completedAt.slice(0, 10);
   return t.dueDate;
 }
 
@@ -167,7 +168,7 @@ export function orderingProblems(next: Task, tasks: Task[], deps: Dependency[]):
   const start = next.startDate ?? next.dueDate;
   for (const pid of predecessorIds(next.id, deps)) {
     const p = byId.get(pid);
-    if (p && p.status !== "done" && p.dueDate && start && start < p.dueDate) {
+    if (p && !isClosed(p.status) && p.dueDate && start && start < p.dueDate) {
       problems.push({
         taskId: next.id,
         message: `"${next.title}" starts ${formatShort(start)}, before "${p.title}" is due (${formatShort(p.dueDate)}).`,
@@ -198,7 +199,7 @@ export function dependencyProblems(predecessor: Task, successor: Task, deps: Dep
   if (wouldCreateCycle(deps, predecessor.id, successor.id)) {
     problems.push(`That would make "${successor.title}" wait on itself through a loop of links.`);
   }
-  if (successor.status !== "notStarted" && successor.status !== "onHold" && predecessor.status !== "done") {
+  if (successor.status !== "notStarted" && successor.status !== "onHold" && !isClosed(predecessor.status)) {
     problems.push(`"${successor.title}" is already under way, so it cannot wait on an unfinished task.`);
   }
   return problems;

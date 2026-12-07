@@ -4,10 +4,10 @@
 // It keeps a write-through copy of the data so rules always check the latest state.
 
 import type {
-  AuditEntry, DeletionEntry, DataSet, Department, ID, LineOfEffort, MeetingNote, Membership, MembershipStatus, OutputType, Person,
+  AuditEntry, DeletionEntry, Idea, DataSet, Department, ID, LineOfEffort, MeetingNote, Membership, MembershipStatus, OutputType, Person,
   Project, RelationshipLink, Row, Stage, TableName, Task,
 } from "@/domain/types";
-import { emptyDataSet, STATUS_LABELS } from "@/domain/types";
+import { emptyDataSet, isClosed, STATUS_LABELS } from "@/domain/types";
 import type { Backend, NewRow } from "./backend";
 import { canDeleteInDepartment, canEditProject, canManageLinesOfEffort, canSeeMeeting, canWrite, isAdmin, wouldLoopReporting } from "@/domain/permissions";
 import { cascadeShift, dependencyProblems, linkedSchedule, orderingProblems, predecessorIds as predecessorsOf, successorIds, topoOrder } from "@/domain/dependencies";
@@ -53,8 +53,8 @@ export function meetingOrigin(m: Pick<MeetingNote, "id" | "title" | "date">): st
   return `Created in meeting "${m.title}" on ${m.date} (meeting #${m.id})`;
 }
 
-export type TaskInput = Omit<Task, "id" | "completedAt" | "sourceMeetingId" | "parentTaskId" | "durationDays"> & {
-  sourceMeetingId?: ID | null; parentTaskId?: ID | null; durationDays?: number;
+export type TaskInput = Omit<Task, "id" | "completedAt" | "sourceMeetingId" | "parentTaskId" | "durationDays" | "highPriority" | "cancelReason"> & {
+  sourceMeetingId?: ID | null; parentTaskId?: ID | null; durationDays?: number; highPriority?: boolean; cancelReason?: string;
 };
 export type StageInput = Pick<Stage, "name" | "ownerId" | "departmentId"> & Partial<Pick<Stage, "handoffNote" | "handoffDate" | "handoffTaskId">>;
 
@@ -236,6 +236,7 @@ export class Repository {
     const dateKeys = keys.filter((k) => DATE_FIELDS.has(k));
     if (dateKeys.length && !reason.trim()) throw new ReasonRequiredError(dateKeys);
     if ("title" in patch && !patch.title?.trim()) throw new RuleError(["The project needs a name."]);
+    if (patch.status === "cancelled") throw new RuleError(["Projects are completed, not cancelled. Cancel its tasks one by one instead."]);
     if ("lineOfEffortId" in patch && !this.data.linesOfEffort.some((l) => l.id === patch.lineOfEffortId)) {
       throw new RuleError(["Choose a line of effort for this project."]);
     }
@@ -285,10 +286,11 @@ export class Repository {
     const project = this.project(input.projectId);
     this.requireEdit(project);
     if (!input.title.trim()) throw new RuleError(["Give the task a name."]);
+    if (input.status === "cancelled") throw new RuleError(["A new task cannot start out cancelled."]);
     // Check ordering as if the links already existed.
     let draft: Task = {
       ...input, id: "__new__", title: input.title.trim(), sourceMeetingId: input.sourceMeetingId ?? null, parentTaskId,
-      durationDays: input.durationDays ?? 0, completedAt: null,
+      durationDays: input.durationDays ?? 0, highPriority: !!input.highPriority, cancelReason: "", completedAt: null,
     };
     const draftDeps = predecessorIds.map((p, i) => ({ id: `__d${i}`, predecessorId: p, successorId: "__new__" }));
     // A task that waits on others starts when they are done.
@@ -302,7 +304,7 @@ export class Repository {
     if (problems.length) throw new RuleError(problems);
     const task = await this.create("tasks", {
       ...input, title: input.title.trim(), sourceMeetingId: input.sourceMeetingId ?? null, parentTaskId, durationDays: input.durationDays ?? 0,
-      completedAt: input.status === "done" ? this.nowIso() : null,
+      highPriority: !!input.highPriority, cancelReason: "", completedAt: input.status === "done" ? this.nowIso() : null,
     });
     await this.log("task", task.id, task.projectId, "created", "", task.title);
     for (const p of predecessorIds) await this.create("dependencies", { predecessorId: p, successorId: task.id });
@@ -349,7 +351,12 @@ export class Repository {
     const problems = orderingProblems(next, this.data.tasks, this.data.dependencies).map((x) => x.message);
     if (problems.length) throw new RuleError(problems);
     const changes = Object.fromEntries(keys.map((k) => [k, patch[k]])) as Partial<Task>;
-    if ("status" in changes) changes.completedAt = changes.status === "done" ? this.nowIso() : null;
+    if ("status" in changes) {
+      if (changes.status === "cancelled") throw new RuleError(["Use Cancel task, which asks why it is being cancelled."]);
+      changes.completedAt = changes.status === "done" ? this.nowIso() : null;
+      // Reopening a cancelled task clears its reason; the history keeps it.
+      if (before.status === "cancelled") changes.cancelReason = "";
+    }
     await this.update("tasks", id, changes);
     for (const k of keys) {
       const old = k === "status" ? STATUS_LABELS[before.status] : before[k];
@@ -358,6 +365,28 @@ export class Repository {
     }
     if (keys.some((k) => k === "status" || DATE_FIELDS.has(k))) await this.reschedule(successorIds(id, this.data.dependencies));
     return { handedOff: "status" in changes ? await this.handOffAfter(this.task(id)) : [] };
+  }
+
+  /**
+   * Cancels a task, with a required reason, along with its open subtasks. Cancelled work leaves
+   * the active lists for the Completed page, and stops holding up the tasks that waited on it.
+   * Returns how many subtasks were cancelled with it.
+   */
+  async cancelTask(id: ID, reason: string): Promise<number> {
+    const t = this.task(id);
+    this.requireEdit(this.project(t.projectId));
+    const why = reason.trim();
+    if (!why) throw new RuleError(["Say why the task is being cancelled."]);
+    if (t.status === "cancelled") return 0;
+    const subs = subtasksOf(id, this.data.tasks).filter((s) => !isClosed(s.status));
+    const now = this.nowIso();
+    for (const x of [t, ...subs]) {
+      const note = x.id === id ? why : `${why} (cancelled with "${t.title}")`;
+      await this.update("tasks", x.id, { status: "cancelled", cancelReason: note, completedAt: now });
+      await this.log("task", x.id, x.projectId, "status", STATUS_LABELS[x.status], STATUS_LABELS.cancelled, note);
+    }
+    await this.reschedule([id, ...subs.map((s) => s.id)].flatMap((x) => successorIds(x, this.data.dependencies)));
+    return subs.length;
   }
 
   /**
@@ -696,6 +725,44 @@ export class Repository {
    * Deletes a meeting note. Admins only. Tasks assigned in the meeting stay; they just lose the
    * link back to it. A linked Teams meeting, its recording, and its transcript stay in Teams.
    */
+  // ---- Idea Parking Lot ----
+
+  /** Adds an idea. Only the title is needed; everything else has a sensible default. */
+  async addIdea(input: Pick<Idea, "title"> & Partial<Pick<Idea, "details" | "category" | "departmentId" | "reviewMonth">>): Promise<Idea> {
+    this.requireWrite();
+    const title = input.title.trim();
+    if (!title) throw new RuleError(["Write the idea down first."]);
+    return this.create("ideas", {
+      title, details: input.details?.trim() ?? "", category: input.category ?? "project",
+      departmentId: input.departmentId === undefined ? this.me?.departmentId ?? null : input.departmentId,
+      reviewMonth: input.reviewMonth || this.nowIso().slice(0, 7), status: "new", projectId: null,
+      submittedById: this.me?.id ?? null, submittedByEmail: this.me?.email ?? this.myEmail, createdAt: this.nowIso(),
+    });
+  }
+
+  /** Anyone who can make changes can edit an idea: the parking lot is shared. */
+  async updateIdea(id: ID, patch: Partial<Omit<Idea, "id" | "submittedById" | "submittedByEmail" | "createdAt">>): Promise<void> {
+    this.requireWrite();
+    const before = this.data.ideas.find((x) => x.id === id);
+    if (!before) throw new RuleError(["That idea no longer exists."]);
+    if ("title" in patch && !patch.title?.trim()) throw new RuleError(["An idea needs a few words."]);
+    const keys = changedKeys(before, patch);
+    if (keys.length) await this.update("ideas", id, Object.fromEntries(keys.map((k) => [k, patch[k]])) as Partial<Idea>);
+  }
+
+  canDeleteIdea(idea: Idea): boolean {
+    return isAdmin(this.me) || (!!this.me && idea.submittedById === this.me.id);
+  }
+
+  /** The person who added it, or an admin. Logged in the deletion log. */
+  async deleteIdea(id: ID): Promise<void> {
+    const idea = this.data.ideas.find((x) => x.id === id);
+    if (!idea) return;
+    if (!this.canDeleteIdea(idea)) throw new PermissionError("Only the person who added an idea, or an admin, can delete it.");
+    await this.logDeletion("idea", id, `Idea "${idea.title}"`, null, idea.departmentId, idea);
+    await this.remove("ideas", id);
+  }
+
   async deleteMeeting(id: ID): Promise<void> {
     this.requireAdmin();
     const m = this.data.meetings.find((x) => x.id === id);

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { History, Plus, Trash2, UserCheck } from "lucide-react";
 import { useStore } from "@/data/store";
 import type { ID, MeetingNote, MeetingType } from "@/domain/types";
-import { MEETING_TYPE_LABELS } from "@/domain/types";
+import { MEETING_TYPE_LABELS, isClosed } from "@/domain/types";
 import { checkAssignment, suggestOwners, type AssignmentProposal } from "@/domain/conflicts";
 import { canWrite, isAdmin } from "@/domain/permissions";
 import { addDays, formatDate, formatShort } from "@/domain/dates";
@@ -199,7 +199,7 @@ function MeetingRoom({ meeting, onLeave, canEdit }: { meeting: MeetingNote; onLe
   const assigned = data.tasks.filter((t) => t.sourceMeetingId === meeting.id);
   const origin = meetingOrigin(meeting);
   const newProjects = data.projects.filter((p) => data.audit.some((x) => x.entityType === "project" && x.entityId === p.id && x.field === "created" && x.reason === origin));
-  const projectTasks = a.projectId ? data.tasks.filter((t) => t.projectId === a.projectId && t.status !== "done") : [];
+  const projectTasks = a.projectId ? data.tasks.filter((t) => t.projectId === a.projectId && !isClosed(t.status)) : [];
   const ready = !!(a.title.trim() && a.ownerId && a.projectId && proposal.dueDate);
   const hasConflict = conflicts.some((c) => c.severity === "conflict");
 
@@ -307,7 +307,7 @@ function MeetingRoom({ meeting, onLeave, canEdit }: { meeting: MeetingNote; onLe
                     <Field label="Project">
                       <Select value={a.projectId ?? ""} onChange={(e) => setA((x) => ({ ...x, projectId: e.target.value || null, predecessorIds: [] }))}>
                         <option value="">Choose a project</option>
-                        {data.projects.filter((p) => p.status !== "done").map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                        {data.projects.filter((p) => !isClosed(p.status)).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
                       </Select>
                     </Field>
                   </div>
@@ -391,7 +391,7 @@ function MeetingRoom({ meeting, onLeave, canEdit }: { meeting: MeetingNote; onLe
                       <span className="flex items-center gap-2">
                         <DueFlag dueDate={t.dueDate} status={t.status} today={today} />
                         <Badge variant="outline">Due {formatShort(t.dueDate)}</Badge>
-                        {t.status === "done" ? <StatusBadge status={t.status} /> : <CompleteButton task={t} />}
+                        {isClosed(t.status) ? <StatusBadge status={t.status} /> : <CompleteButton task={t} />}
                       </span>
                     </li>
                   ))}

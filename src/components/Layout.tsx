@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
-  CalendarDays, History, Layers, Menu, ClipboardList, FolderKanban, Home, LogOut, MessageSquareText, MonitorPlay, Network, NotebookPen, Settings, Sparkles, Users,
+  CalendarDays, CheckCheck, History, Layers, Lightbulb, Menu, ClipboardList, FolderKanban, Home, LogOut, MessageSquareText, MonitorPlay, Network, NotebookPen, Settings, Sparkles, Users,
 } from "lucide-react";
 import { useStore } from "@/data/store";
 import { isAdmin } from "@/domain/permissions";
@@ -14,7 +14,9 @@ const NAV = [
   { to: "/lines", label: "Lines of effort", icon: Layers },
   { to: "/projects", label: "Projects", icon: FolderKanban },
   { to: "/tasks", label: "Task list", icon: ClipboardList },
+  { to: "/completed", label: "Completed", icon: CheckCheck },
   { to: "/calendar", label: "Calendar", icon: CalendarDays },
+  { to: "/ideas", label: "Idea Parking Lot", icon: Lightbulb },
   { to: "/people", label: "Workload", icon: Users, adminOnly: true },
   { to: "/org", label: "Org chart", icon: Network },
   { to: "/meeting", label: "Meeting notes", icon: NotebookPen, end: true },
@@ -95,7 +97,7 @@ export function Layout() {
       </header>
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
+        data-bottom-nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
       >
         {TABS.map((t) => (
           <NavLink

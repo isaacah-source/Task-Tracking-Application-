@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { isClosed } from "@/domain/types";
 
 /**
  * Lines of effort: FSI's enduring bodies of work, each owned by a department, with the projects
@@ -68,8 +69,8 @@ export default function LinesOfEffortPage() {
               <div className="grid gap-4 lg:grid-cols-2">
                 {g.lines.map((l) => {
                   const projects = data.projects.filter((p) => p.lineOfEffortId === l.id)
-                    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
-                  const open = projects.filter((p) => p.status !== "done").length;
+                    .sort((a, b) => Number(isClosed(a.status)) - Number(isClosed(b.status)) || (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
+                  const open = projects.filter((p) => !isClosed(p.status)).length;
                   const manage = repo.canManageLineOfEffort(l.departmentId);
                   return (
                     <Card key={l.id} id={`loe-${l.id}`} className={cn("scroll-mt-6", !l.active && "opacity-70")}>
@@ -88,7 +89,7 @@ export default function LinesOfEffortPage() {
                           <ul className="divide-y rounded-md border">
                             {projects.map((p) => (
                               <li key={p.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                                <Link to={`/projects/${p.id}`} className={cn("font-medium hover:underline", p.status === "done" && "text-muted-foreground")}>{p.title}</Link>
+                                <Link to={`/projects/${p.id}`} className={cn("font-medium hover:underline", isClosed(p.status) && "text-muted-foreground")}>{p.title}</Link>
                                 <span className="flex shrink-0 items-center gap-2">
                                   <span className="text-xs"><DateText date={p.dueDate} status={p.status} today={today} /></span>
                                   <StatusBadge status={p.status} />

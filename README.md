@@ -41,14 +41,34 @@ loads sample departments, people, and projects. Nothing is saved.
   the Meeting display. One click marks it done, with the same rules as changing its status:
   it is greyed out while the task waits on unfinished work, it can trigger a stage handoff,
   and work waiting on the task moves to start the next day. Only people who can change the
-  project see it. To undo, open the task and set its status back.
+  project see it. To undo, open the task and set its status back. Projects have a **Complete
+  project** button on the Projects list and the project page; if tasks are still open it asks
+  first, and they stay open.
+- **Completed page.** Finished work leaves the active lists for the Completed page: completed
+  tasks, completed projects, and cancelled tasks (listed separately with the reason). Search,
+  filter by department and by when it finished, and reopen anything.
+- **Cancelling a task.** The task window's **Cancel task** button asks why, and the reason is
+  required. Open subtasks are cancelled with it, work waiting on it is no longer held up, and
+  the reason is kept in History and on the Completed page. Cancelled work stays off the
+  calendar and the Meeting display. Projects are completed, not cancelled.
+- **High priority.** Tick High priority on a task. Open high-priority tasks get their own table
+  at the top of the Task list (whatever the time period) and their own card at the top of My
+  work, both in due-date order, and a red flag on the project's Tasks tab.
+- **Idea Parking Lot.** A sidebar page for ideas for possible projects or work. Type one line
+  and press Enter; More adds details, a kind, a department and which month's review should see
+  it. Ideas are grouped by review month (anything not yet reviewed moves up to this month).
+  Set each to Discuss at review, Adopted or Not now, or start a project from it. Anyone who can
+  make changes can edit ideas; the person who added one, or an admin, can delete it.
+- **Wide tables.** When a table is wider than the screen, its sideways scrollbar stays pinned to
+  the bottom of the screen until you reach the end of the table.
 - **Date changes need a reason.** Changing a project or task start or due date asks why. The
   reason, the old and new dates, and the person's name and email go into the History tab
   and the audit log for good.
 - **Budget log.** Every change to planned budget or actual spend lands in the budget log
   with a note. Open tasks' estimated costs count as committed spend.
 - **Timeline and calendar.** Each project has a Gantt chart with dependency arrows. The
-  Calendar shows the whole org, or one department or sub-department.
+  Calendar shows the whole org, or one department or sub-department. A busy day shows four
+  items and "+N more"; click it to open that day, or use Expand all days.
 - **Task list** for daily meetings and monthly, quarterly, and yearly reviews. Click any column
   to sort. Overdue work and work due within a week carry a flag and always appear.
 - **Meeting display.** Choose what a meeting sees, then show it full screen: one department
@@ -132,6 +152,7 @@ should not rename the lists or their columns.
 | FSI Budget Log | Every budget and spend change |
 | FSI Audit Log | Every change, with reasons for date changes |
 | FSI Meeting Notes | Meeting notes |
+| FSI Ideas | The Idea Parking Lot (added with Update SharePoint lists; the app runs without it until then) |
 | FSI Deletion Log | Every deletion: what, who, when, and a copy of the deleted records. Admins only |
 
 Dates are stored as plain text (`2026-11-03`) so a deadline never shifts with time zones.
@@ -179,8 +200,8 @@ changes nothing else. Then add the lines of effort and choose one on each projec
 Lines of effort page links to the projects that still need one).
 
 **New columns on existing lists** (for example the Teams columns on FSI Meeting Notes, the
-handoff date and milestone on FSI Project Stages, or the Parent Task and Duration Days columns on FSI
-Tasks that subtasks and days-to-complete need): an admin
+handoff date and milestone on FSI Project Stages, the Parent Task, Duration Days, High Priority
+and Cancel Reason columns on FSI Tasks, or the new FSI Ideas list): an admin
 opens **Admin**, **Connections**. When a list is missing columns, a yellow box lists them with
 an **Update SharePoint lists** button. Updating adds the columns and keeps all data.
 

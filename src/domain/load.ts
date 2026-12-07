@@ -5,6 +5,7 @@
 import type { Dependency, ID, Person, Project, Task } from "./types";
 import { addDays, daysBetween, isWeekday, workdaysBetween } from "./dates";
 import { isBlocked } from "./dependencies";
+import { isClosed } from "./types";
 
 /** The weekdays a task's effort is spread across, from today's point of view. */
 export function effortSpan(task: Pick<Task, "startDate" | "dueDate">, todayIso: string): { from: string; to: string } {
@@ -22,7 +23,7 @@ export function hoursInWindow(
   to: string,
   todayIso: string,
 ): number {
-  if (task.status === "done" || !task.effortHours) return 0;
+  if (isClosed(task.status) || !task.effortHours) return 0;
   const span = effortSpan(task, todayIso);
   const lo = span.from > from ? span.from : from;
   const hi = span.to < to ? span.to : to;
@@ -84,7 +85,7 @@ export function personLoad(
   data: { tasks: Task[]; projects: Project[]; dependencies: Dependency[] },
   todayIso: string,
 ): PersonLoad {
-  const openTasks = data.tasks.filter((t) => t.ownerId === person.id && t.status !== "done");
+  const openTasks = data.tasks.filter((t) => t.ownerId === person.id && !isClosed(t.status));
   const to7 = addDays(todayIso, 6);
   const to28 = addDays(todayIso, 27);
   const hoursNext7 = bookedHours(person.id, openTasks, todayIso, to7, todayIso);
@@ -94,7 +95,7 @@ export function personLoad(
   const utilization = capacityNext7 > 0 ? hoursNext7 / capacityNext7 : hoursNext7 > 0 ? Infinity : 0;
   const projectIds = new Set(openTasks.map((t) => t.projectId));
   const activeProjects = data.projects.filter(
-    (p) => p.status !== "done" && (p.ownerId === person.id || projectIds.has(p.id)),
+    (p) => !isClosed(p.status) && (p.ownerId === person.id || projectIds.has(p.id)),
   );
   const in14 = addDays(todayIso, 14);
   return {

@@ -104,7 +104,7 @@ export function buildSeed(today: string): DataSet {
 
   const task = (t: Partial<Task> & Pick<Task, "id" | "projectId" | "title">): Task => ({
     kind: "task", ownerId: null, startDate: null, dueDate: null, status: "notStarted",
-    effortHours: 0, durationDays: 0, estimatedCost: 0, notes: "", sourceMeetingId: null, parentTaskId: null, completedAt: null, ...t,
+    effortHours: 0, durationDays: 0, estimatedCost: 0, notes: "", sourceMeetingId: null, parentTaskId: null, highPriority: false, cancelReason: "", completedAt: null, ...t,
   });
 
   data.tasks = [
@@ -120,11 +120,15 @@ export function buildSeed(today: string): DataSet {
     task({ id: "8", projectId: "2", title: "Pitch outlets", ownerId: "2", startDate: d(37), dueDate: d(44), effortHours: 4 }),
     // Wargame
     task({ id: "9", projectId: "3", title: "Scenario design", ownerId: "5", startDate: d(-20), dueDate: d(6), status: "inProgress", effortHours: 35 }),
-    task({ id: "10", projectId: "3", title: "Book venue", ownerId: "4", startDate: d(-5), dueDate: d(-1), effortHours: 3, estimatedCost: 6000 }),
+    task({ id: "10", projectId: "3", title: "Book venue", ownerId: "4", startDate: d(-5), dueDate: d(-1), effortHours: 3, estimatedCost: 6000, highPriority: true }),
     task({ id: "11", projectId: "3", title: "Recruit players", ownerId: "1", startDate: d(7), dueDate: d(35), effortHours: 12 }),
     task({ id: "12", projectId: "3", title: "Wargame day", kind: "event", ownerId: "5", startDate: d(70), dueDate: d(70), effortHours: 10, estimatedCost: 9000 }),
     // Briefings
-    task({ id: "13", projectId: "4", title: "Briefing 2: compute governance", kind: "event", ownerId: "1", startDate: d(3), dueDate: d(3), effortHours: 6, estimatedCost: 700 }),
+    task({ id: "13", projectId: "4", title: "Briefing 2: compute governance", kind: "event", ownerId: "1", startDate: d(3), dueDate: d(3), effortHours: 6, estimatedCost: 700, highPriority: true }),
+    task({
+      id: "25", projectId: "4", title: "Briefing 2 dinner reception", ownerId: "1", startDate: d(-10), dueDate: d(3), status: "cancelled",
+      cancelReason: "Hill office asked to keep the briefing to the room only.", completedAt: ts(-6),
+    }),
     task({ id: "14", projectId: "4", title: "Prepare briefing 2 slides", ownerId: "6", startDate: d(-4), dueDate: d(2), status: "inProgress", effortHours: 10 }),
     // Dinner
     task({ id: "15", projectId: "5", title: "Send invitations", ownerId: "4", startDate: d(-10), dueDate: d(-3), status: "done", effortHours: 4, completedAt: ts(-4) }),
@@ -209,6 +213,22 @@ export function buildSeed(today: string): DataSet {
     { id: "2", title: "Research weekly", meetingType: "weekly", date: d(-3), notes: "Wargame scenario draft reviewed. Paper 1 reviewers confirmed.", attendeeIds: ["3", "5", "6"], createdById: "3", departmentId: "2", teamsMeetingId: "", teamsJoinUrl: "", transcript: "" },
     { id: "3", title: "Comms planning", meetingType: "weekly", date: d(-2), notes: "Op-ed outlets shortlisted.", attendeeIds: ["2", "7"], createdById: "2", departmentId: "1", teamsMeetingId: "", teamsJoinUrl: "", transcript: "" },
     { id: "4", title: "Ops monthly review", meetingType: "monthly", date: d(-8), notes: "Dinner budget raised. Fellowship call drafted.", attendeeIds: ["4", "9"], createdById: "4", departmentId: "3", teamsMeetingId: "", teamsJoinUrl: "", transcript: "" },
+  ];
+
+  data.ideas = [
+    {
+      id: "1", title: "Explainer series on AI chip smuggling cases", details: "Short pieces after each DOJ case. Could pair with a tracker.",
+      category: "project", departmentId: "2", reviewMonth: today.slice(0, 7), status: "discuss", projectId: null,
+      submittedById: "3", submittedByEmail: "aaron@example.org", createdAt: ts(-12),
+    },
+    {
+      id: "2", title: "Quarterly lunch with Hill staff alumni", details: "", category: "work", departmentId: "1",
+      reviewMonth: today.slice(0, 7), status: "new", projectId: null, submittedById: "2", submittedByEmail: "jordan@example.org", createdAt: ts(-3),
+    },
+    {
+      id: "3", title: "Move board materials to one SharePoint folder", details: "Everything is scattered across email.", category: "other",
+      departmentId: "4", reviewMonth: d(31).slice(0, 7), status: "new", projectId: null, submittedById: "1", submittedByEmail: "ike@example.org", createdAt: ts(-1),
+    },
   ];
 
   return data;

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ArrowRight, CheckCircle2, Link2, Pencil, Plus, RefreshCw, Trash2, UserPlus } from "lucide-react";
 import { useStore } from "@/data/store";
 import type { ID, Project, RelationshipGroup, Stage, Task } from "@/domain/types";
-import { MEMBERSHIP_LABELS, RELATIONSHIP_GROUPS, RELATIONSHIP_GROUP_LABELS, TASK_KIND_LABELS } from "@/domain/types";
+import { MEMBERSHIP_LABELS, RELATIONSHIP_GROUPS, RELATIONSHIP_GROUP_LABELS, TASK_KIND_LABELS, isClosed } from "@/domain/types";
 import { blockedTaskIds, blockers, topoOrder } from "@/domain/dependencies";
 import { formatEffort, subtasksOf, withSubtasks } from "@/domain/tasks";
 import { activeStage, stagesFor } from "@/domain/transitions";
@@ -13,7 +13,7 @@ import {
   BlockedBadge, DateText, DepartmentSelect, DueFlag, Empty, Field, PageHeader, PersonSelect, Stat, StatusBadge, deptName, money, personName,
 } from "@/components/common";
 import { ProjectForm } from "@/components/ProjectForm";
-import { SubtaskMark, TaskDialog } from "@/components/TaskDialog";
+import { HighPriorityMark, SubtaskMark, TaskDialog } from "@/components/TaskDialog";
 import { Gantt } from "@/components/Gantt";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { groupForType, type ExternalContact, type ExternalOrganization } from "@/integrations/relationships/adapter";
 import { involvementFor, pushNow, syncRelationships } from "@/integrations/relationships/sync";
-import { CompleteButton } from "@/components/CompleteButton";
+import { CompleteButton, ProjectCompleteButton } from "@/components/CompleteButton";
 
 export default function ProjectDetailPage() {
   const { id } = useParams();
@@ -67,17 +67,23 @@ export default function ProjectDetailPage() {
           </span>
         }
         actions={
-          repo.canDelete(project) && (
-            <Button
-              variant="outline"
-              onClick={async () => {
-                if (!confirm(`Delete "${project.title}" and all its tasks? The deletion is recorded in the admin deletion log.`)) return;
-                if (await run(() => repo.deleteProject(project.id).then(() => true), "Project deleted")) nav("/projects");
-              }}
-            >
-              <Trash2 />Delete
-            </Button>
-          )
+          <>
+            <ProjectCompleteButton project={project} className="h-9" />
+            {project.status === "done" && canEdit && (
+              <Button variant="outline" onClick={() => run(() => repo.updateProject(project.id, { status: "inProgress" }), "Project reopened")}>Reopen project</Button>
+            )}
+            {repo.canDelete(project) && (
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  if (!confirm(`Delete "${project.title}" and all its tasks? The deletion is recorded in the admin deletion log.`)) return;
+                  if (await run(() => repo.deleteProject(project.id).then(() => true), "Project deleted")) nav("/projects");
+                }}
+              >
+                <Trash2 />Delete
+              </Button>
+            )}
+          </>
         }
       />
 
@@ -157,11 +163,11 @@ function TasksTab({ project, canEdit, onOpen }: { project: Project; canEdit: boo
               return (
                 <TR key={t.id} className="cursor-pointer" onClick={() => onOpen(t)}>
                   <TD className={depth ? "min-w-[11rem] max-w-xs pl-5 md:pl-8" : "min-w-[11rem] max-w-xs"}>
-                    <div className="flex items-baseline font-medium">{depth ? <SubtaskMark /> : null}<span>{t.title}</span></div>
+                    <div className="flex items-baseline font-medium">{depth ? <SubtaskMark /> : null}{t.highPriority && <HighPriorityMark />}<span>{t.title}</span></div>
                     <div className="text-xs text-muted-foreground">
                       {[
                         TASK_KIND_LABELS[t.kind], formatEffort(t.effortHours), t.estimatedCost ? money(t.estimatedCost) : "",
-                        subs.length ? `${subs.filter((x) => x.status === "done").length} of ${subs.length} subtasks done` : "",
+                        subs.length ? `${subs.filter((x) => isClosed(x.status)).length} of ${subs.length} subtasks done` : "",
                       ].filter(Boolean).join(" · ")}
                     </div>
                     <div className="text-xs text-muted-foreground md:hidden">
@@ -458,7 +464,7 @@ function BudgetTab({ project, canEdit }: { project: Project; canEdit: boolean })
   const [actual, setActual] = useState(project.actualSpend);
   const [why, setWhy] = useState("");
   useEffect(() => (setPlanned(project.plannedBudget), setActual(project.actualSpend)), [project.plannedBudget, project.actualSpend]);
-  const committed = data.tasks.filter((t) => t.projectId === project.id && t.status !== "done").reduce((s, t) => s + t.estimatedCost, 0);
+  const committed = data.tasks.filter((t) => t.projectId === project.id && !isClosed(t.status)).reduce((s, t) => s + t.estimatedCost, 0);
   const log = data.budgetChanges.filter((b) => b.projectId === project.id).sort((a, b) => b.changedAt.localeCompare(a.changedAt));
   const remaining = project.plannedBudget - project.actualSpend - committed;
   const changed = planned !== project.plannedBudget || actual !== project.actualSpend;
@@ -555,7 +561,7 @@ function HandoffsTab({ project, canEdit }: { project: Project; canEdit: boolean 
                         <div>
                           Handoff milestone: <span className="font-medium">{trigger.title}</span>
                           {trigger.projectId !== project.id && <> in <Link to={`/projects/${trigger.projectId}`} className="hover:underline">{data.projects.find((p) => p.id === trigger.projectId)?.title}</Link></>}
-                          {trigger.status === "done" ? " (done)" : s.status !== "complete" ? " (hands off when done)" : ""}
+                          {isClosed(trigger.status) ? " (done)" : s.status !== "complete" ? " (hands off when done)" : ""}
                         </div>
                       )}
                     </div>
@@ -641,7 +647,7 @@ function StageForm({ project, stage, onDone }: { project: Project; stage: Stage 
   // This project first, then other unfinished projects by name. Keep the current choice even
   // if its project has finished.
   const groups = data.projects
-    .filter((p) => p.id === project.id || p.status !== "done" || p.id === chosen?.projectId)
+    .filter((p) => p.id === project.id || !isClosed(p.status) || p.id === chosen?.projectId)
     .sort((a, b) => (a.id === project.id ? -1 : b.id === project.id ? 1 : a.title.localeCompare(b.title)))
     .map((p) => ({ project: p, tasks: topoOrder(data.tasks.filter((t) => t.projectId === p.id), data.dependencies) }))
     .filter((g) => g.tasks.length);
@@ -674,7 +680,7 @@ function StageForm({ project, stage, onDone }: { project: Project; stage: Stage 
           label="Handoff milestone"
           hint={!chosen
             ? "Optional. Choose a task, in this project or another one. When it is marked done, the project hands off on its own."
-            : chosen.status === "done"
+            : isClosed(chosen.status)
               ? `"${chosen.title}" is already done${stage?.status === "active" ? ", so saving hands the project off now" : ""}.`
               : `When "${chosen.title}" is marked done, the project hands off on its own.`}
         >
@@ -684,7 +690,7 @@ function StageForm({ project, stage, onDone }: { project: Project; stage: Stage 
               <optgroup key={g.project.id} label={g.project.id === project.id ? `${g.project.title} (this project)` : g.project.title}>
                 {g.tasks.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.title}{t.kind !== "task" ? ` (${TASK_KIND_LABELS[t.kind].toLowerCase()})` : ""}{t.dueDate ? `, due ${formatDate(t.dueDate)}` : ""}{t.status === "done" ? ", done" : ""}
+                    {t.title}{t.kind !== "task" ? ` (${TASK_KIND_LABELS[t.kind].toLowerCase()})` : ""}{t.dueDate ? `, due ${formatDate(t.dueDate)}` : ""}{isClosed(t.status) ? ", done" : ""}
                   </option>
                 ))}
               </optgroup>

@@ -9,6 +9,7 @@ import { personLoad } from "@/domain/load";
 import { buildHistory } from "./history";
 import type { Plan, PlanHorizon, PlanSection } from "./provider";
 import { PLAN_HORIZON_LABELS } from "./provider";
+import { isClosed } from "@/domain/types";
 
 const WINDOW_DAYS: Record<PlanHorizon, number> = { daily: 0, weekly: 6, monthly: 29, yearly: 364 };
 
@@ -16,7 +17,7 @@ export function rulePlan(horizon: PlanHorizon, data: DataSet, today: string): Pl
   const end = addDays(today, WINDOW_DAYS[horizon]);
   const name = (id: string | null) => data.people.find((p) => p.id === id)?.name ?? "Unassigned";
   const projectTitle = (id: string) => data.projects.find((p) => p.id === id)?.title ?? "";
-  const open = data.tasks.filter((t) => t.status !== "done");
+  const open = data.tasks.filter((t) => !isClosed(t.status));
   const ordered = topoOrder(open, data.dependencies);
   const line = (t: (typeof open)[number]) =>
     `${t.title} (${projectTitle(t.projectId)}) · ${name(t.ownerId)}${t.dueDate ? ` · due ${formatShort(t.dueDate)}` : ""}`;
@@ -44,7 +45,7 @@ export function rulePlan(horizon: PlanHorizon, data: DataSet, today: string): Pl
     const l = personLoad(p, data, today);
     if (l.level === "over") risks.push(`${p.name} is booked for about ${Math.round(l.hoursNext7)} h this week against ${Math.round(l.capacityNext7)} h. Move or reassign work.`);
   }
-  for (const p of data.projects.filter((x) => x.status !== "done" && x.plannedBudget > 0)) {
+  for (const p of data.projects.filter((x) => !isClosed(x.status) && x.plannedBudget > 0)) {
     const committed = p.actualSpend + open.filter((t) => t.projectId === p.id).reduce((s, t) => s + t.estimatedCost, 0);
     if (committed > p.plannedBudget) risks.push(`"${p.title}" is heading over budget: $${committed.toLocaleString("en-US")} spent or committed against $${p.plannedBudget.toLocaleString("en-US")}.`);
   }

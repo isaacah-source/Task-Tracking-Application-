@@ -4,6 +4,7 @@ import { PermissionError, ReasonRequiredError, Repository, RuleError, meetingOri
 import { buildSeed, STANDARD_DEPARTMENTS, STANDARD_OUTPUT_TYPES } from "@/data/seed";
 import { emptyDataSet, type DataSet, type Person } from "@/domain/types";
 import { addDays, daysBetween } from "@/domain/dates";
+import { blockedTaskIds } from "@/domain/dependencies";
 
 const TODAY = "2026-10-19";
 const NOW = () => new Date("2026-10-19T14:00:00Z");
@@ -556,5 +557,52 @@ describe("subtasks and effort", () => {
     expect(repo.task(t.id).effortHours).toBe(0);
     await repo.updateTask(t.id, { effortHours: 2.4 });
     expect(repo.task(t.id).effortHours).toBe(2.5);
+  });
+});
+
+describe("cancelling tasks", () => {
+  it("needs a reason, and cancels open subtasks with the task", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    await expect(repo.cancelTask("14", "  ")).rejects.toBeInstanceOf(RuleError);
+    await expect(repo.updateTask("14", { status: "cancelled" })).rejects.toBeInstanceOf(RuleError);
+    const n = await repo.cancelTask("14", "Briefing moved to January");
+    expect(n).toBe(2); // two of its three subtasks were still open
+    expect(repo.task("14")).toMatchObject({ status: "cancelled", cancelReason: "Briefing moved to January" });
+    expect(repo.task("23").cancelReason).toMatch(/cancelled with "Prepare briefing 2 slides"/);
+    expect(repo.task("22").status).toBe("done");
+    expect(repo.data.audit.some((a) => a.entityId === "14" && a.newValue === "Cancelled" && a.reason === "Briefing moved to January")).toBe(true);
+  });
+
+  it("stops holding up the work that waited on it, and clears the reason when reopened", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    await repo.cancelTask("14", "Not needed");
+    // The briefing event (13) waited on the slides (14) and is no longer blocked.
+    expect(blockedTaskIds(repo.data.tasks, repo.data.dependencies).has("13")).toBe(false);
+    await repo.updateTask("14", { status: "notStarted" });
+    expect(repo.task("14")).toMatchObject({ status: "notStarted", cancelReason: "", completedAt: null });
+  });
+
+  it("does not let a project be cancelled", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    await expect(repo.updateProject("4", { status: "cancelled" })).rejects.toBeInstanceOf(RuleError);
+  });
+});
+
+describe("idea parking lot", () => {
+  it("adds an idea from just a title, with the person's department and this month", async () => {
+    const { repo } = await repoAs("Aaron");
+    const idea = await repo.addIdea({ title: "  Podcast on export controls " });
+    expect(idea).toMatchObject({ title: "Podcast on export controls", status: "new", category: "project", reviewMonth: "2026-10", submittedById: "3" });
+    expect(idea.departmentId).toBe(repo.me?.departmentId ?? null);
+    await expect(repo.addIdea({ title: " " })).rejects.toBeInstanceOf(RuleError);
+  });
+
+  it("lets anyone edit, but only the author or an admin delete", async () => {
+    const { repo: aaron } = await repoAs("Aaron");
+    await aaron.updateIdea("2", { status: "discuss" });
+    expect(aaron.data.ideas.find((i) => i.id === "2")?.status).toBe("discuss");
+    await expect(aaron.deleteIdea("2")).rejects.toBeInstanceOf(PermissionError);
+    await aaron.deleteIdea("1"); // Aaron's own
+    expect(aaron.data.ideas.some((i) => i.id === "1")).toBe(false);
   });
 });

@@ -31,6 +31,8 @@ import MeetingDisplayPage from "@/pages/MeetingDisplay";
 import PlanPage from "@/pages/Plan";
 import AskPage from "@/pages/Ask";
 import AdminPage from "@/pages/Admin";
+import CompletedPage from "@/pages/Completed";
+import IdeasPage from "@/pages/Ideas";
 import { ClaudeRelayProvider, setAIProvider } from "@/integrations/ai/provider";
 
 type Boot =
@@ -160,6 +162,8 @@ export default function App() {
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:id" element={<ProjectDetailPage />} />
           <Route path="tasks" element={<TasksPage />} />
+          <Route path="completed" element={<CompletedPage />} />
+          <Route path="ideas" element={<IdeasPage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="people" element={<PeoplePage />} />
           <Route path="org" element={<OrgChartPage />} />

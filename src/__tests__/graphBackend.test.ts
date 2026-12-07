@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GraphListsBackend, sitePath } from "@/data/graphBackend";
-import { SCHEMA, TABLES, columnName, fromFields, toFields } from "@/data/schema";
+import { OPTIONAL_TABLES, SCHEMA, TABLES, columnName, fromFields, toFields } from "@/data/schema";
 import { buildSeed } from "@/data/seed";
 
 describe("schema mapping", () => {
@@ -79,7 +79,7 @@ function fakeGraph() {
     }
     return json({}, 400);
   };
-  return { calls, lists, fetchFn: fetchFn as typeof fetch };
+  return { calls, lists, fetchFn: fetchFn as typeof fetch, dropList: (name: string) => lists.delete(name) };
 }
 
 describe("GraphListsBackend", () => {
@@ -88,12 +88,31 @@ describe("GraphListsBackend", () => {
   it("creates every list at setup, asking for the manage scope", async () => {
     const g = fakeGraph();
     const b = new GraphListsBackend("https://host/sites/Tracker", token, g.fetchFn);
-    expect((await b.missingLists()).length).toBe(TABLES.length);
+    // Optional lists never hold up startup; they are offered as an update instead.
+    expect((await b.missingLists()).length).toBe(TABLES.length - OPTIONAL_TABLES.length);
     await b.setup();
     expect(await b.missingLists()).toEqual([]);
+    expect(g.calls.some((c) => c.method === "POST" && c.body?.displayName === SCHEMA.ideas.listName)).toBe(true);
     const createProjects = g.calls.find((c) => c.method === "POST" && c.body?.displayName === SCHEMA.projects.listName)!;
     expect(createProjects.body.list).toEqual({ template: "genericList" });
     expect(createProjects.body.columns.map((c: any) => c.name)).toContain("fsiDueDate");
+  });
+
+  it("reads a missing optional list as empty and offers it as an update", async () => {
+    const g = fakeGraph();
+    const b = new GraphListsBackend("https://host/sites/Tracker", token, g.fetchFn);
+    await b.setup();
+    const ideas = g.calls.find((c) => c.method === "POST" && c.body?.displayName === SCHEMA.ideas.listName)!;
+    expect(ideas).toBeTruthy();
+    // Start again on a site set up before the ideas list existed.
+    const g2 = fakeGraph();
+    const b2 = new GraphListsBackend("https://host/sites/Tracker", token, g2.fetchFn);
+    await b2.setup();
+    g2.dropList(SCHEMA.ideas.listName);
+    const fresh = new GraphListsBackend("https://host/sites/Tracker", token, g2.fetchFn);
+    expect(await fresh.missingLists()).toEqual([]);
+    expect((await fresh.load()).ideas).toEqual([]);
+    expect(await fresh.missingColumns()).toContain("FSI Ideas: new list");
   });
 
   it("adds missing columns to an existing list", async () => {

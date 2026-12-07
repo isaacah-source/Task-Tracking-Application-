@@ -4,7 +4,7 @@
 // planner used until Claude is connected.
 
 import type { DataSet, ID, Project, Task } from "@/domain/types";
-import { STATUS_LABELS } from "@/domain/types";
+import { STATUS_LABELS, isClosed } from "@/domain/types";
 import { daysBetween } from "@/domain/dates";
 import { blockedTaskIds } from "@/domain/dependencies";
 import { dueFlag } from "@/domain/flags";
@@ -144,7 +144,7 @@ export function buildHistory(data: DataSet, today: string): History {
       name: p.name,
       department: dept(p.departmentId),
       weeklyCapacityHours: p.weeklyCapacityHours,
-      openTasks: data.tasks.filter((t) => t.ownerId === p.id && t.status !== "done").length,
+      openTasks: data.tasks.filter((t) => t.ownerId === p.id && !isClosed(t.status)).length,
     })),
   };
 }

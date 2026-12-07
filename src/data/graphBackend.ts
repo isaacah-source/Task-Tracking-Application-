@@ -4,7 +4,7 @@
 import type { DataSet, ID, Row, TableName } from "@/domain/types";
 import { emptyDataSet } from "@/domain/types";
 import type { Backend, NewRow } from "./backend";
-import { ADMIN_ONLY_TABLES, SCHEMA, TABLES, columnName, displayName, fromFields, toFields, type ColType } from "./schema";
+import { ADMIN_ONLY_TABLES, OPTIONAL_TABLES, SCHEMA, TABLES, columnName, displayName, fromFields, toFields, type ColType } from "./schema";
 
 export const GRAPH = "https://graph.microsoft.com/v1.0";
 
@@ -105,7 +105,10 @@ export class GraphListsBackend implements Backend {
   private async listPath(table: TableName): Promise<string> {
     const name = SCHEMA[table].listName;
     const id = (await this.lists()).get(name);
-    if (!id) throw new GraphError(404, "listMissing", `The "${name}" list is missing. An admin needs to run setup on the Admin page.`);
+    if (!id) {
+      const fix = OPTIONAL_TABLES.includes(table) ? 'click "Update SharePoint lists" under Admin > Connections' : "run setup on the Admin page";
+      throw new GraphError(404, "listMissing", `The "${name}" list is missing. An admin needs to ${fix}.`);
+    }
     return `/sites/${await this.site()}/lists/${id}`;
   }
 
@@ -130,6 +133,8 @@ export class GraphListsBackend implements Backend {
     const data = emptyDataSet();
     await Promise.all(
       TABLES.filter((t) => !ADMIN_ONLY_TABLES.includes(t)).map(async (t) => {
+        // An optional list that has not been added yet reads as empty.
+        if (OPTIONAL_TABLES.includes(t) && !(await this.lists()).has(SCHEMA[t].listName)) return;
         (data as unknown as Record<string, unknown>)[t] = await this.readAll(t);
       }),
     );
@@ -137,10 +142,12 @@ export class GraphListsBackend implements Backend {
   }
 
   async create<K extends TableName>(table: K, row: NewRow<K>): Promise<Row<K>> {
-    // Empty values and zeros are left out: a new item starts empty, which reads back the same,
-    // and this way a column added in a later version only has to exist once something is
-    // actually stored in it.
-    const fields = Object.fromEntries(Object.entries(toFields(table, row as Partial<Row<K>>)).filter(([, v]) => v !== null && v !== 0));
+    // Empty values, zeros and "no" are left out: a new item starts empty, which reads back the
+    // same, and this way a column added in a later version only has to exist once something
+    // is actually stored in it.
+    const fields = Object.fromEntries(
+      Object.entries(toFields(table, row as Partial<Row<K>>)).filter(([, v]) => v !== null && v !== 0 && v !== false && v !== ""),
+    );
     const r = await this.call<{ id: string; fields: Record<string, unknown> }>(
       "POST", `${await this.listPath(table)}/items`, { fields },
     );
@@ -159,7 +166,7 @@ export class GraphListsBackend implements Backend {
 
   async missingLists(): Promise<string[]> {
     const have = await this.lists(true);
-    return TABLES.map((t) => SCHEMA[t].listName).filter((n) => !have.has(n));
+    return TABLES.filter((t) => !OPTIONAL_TABLES.includes(t)).map((t) => SCHEMA[t].listName).filter((n) => !have.has(n));
   }
 
   async missingColumns(): Promise<string[]> {
@@ -168,7 +175,7 @@ export class GraphListsBackend implements Backend {
     const out = await Promise.all(TABLES.map(async (t) => {
       const d = SCHEMA[t];
       const id = have.get(d.listName);
-      if (!id) return null;
+      if (!id) return OPTIONAL_TABLES.includes(t) ? `${d.listName}: new list` : null;
       const cols = await this.call<{ value: { name: string }[] }>("GET", `/sites/${siteId}/lists/${id}/columns?$select=name`);
       const names = new Set(cols.value.map((c) => c.name));
       const missing = Object.keys(d.columns).filter((f) => !names.has(columnName(f))).map(displayName);

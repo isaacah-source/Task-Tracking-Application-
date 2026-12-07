@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Maximize, MonitorPlay, Printer } from "lucide-react";
 import { useStore } from "@/data/store";
 import type { ID, TaskKind } from "@/domain/types";
-import { TASK_KIND_LABELS } from "@/domain/types";
+import { TASK_KIND_LABELS, isClosed } from "@/domain/types";
 import {
   GROUP_LABELS, PRESETS, SCOPE_LABELS, STATUS_CHOICES, WINDOW_LABELS, buildDisplay, defaultDisplayOptions, optionsFromQuery, optionsToQuery,
   type DisplayGroup, type DisplayOptions, type DisplayScope, type DisplayStatus, type DisplayWindow,
@@ -89,7 +89,7 @@ function Setup({ o, update }: { o: DisplayOptions; update: (p: Partial<DisplayOp
             {o.scope === "projects" && (
               <Chooser
                 label="Projects"
-                items={data.projects.map((p) => ({ id: p.id, label: p.title, muted: p.status === "done" }))}
+                items={data.projects.map((p) => ({ id: p.id, label: p.title, muted: isClosed(p.status) }))}
                 chosen={o.projectIds}
                 onToggle={(id) => update({ projectIds: toggle(o.projectIds, id) })}
               />
@@ -221,7 +221,7 @@ function Presentation({ o, onBack, onMeeting }: { o: DisplayOptions; onBack: () 
 
         <div className="grid min-w-0 gap-10">
           {r.groups.map((g) => {
-            const open = g.tasks.filter((t) => t.status !== "done").length;
+            const open = g.tasks.filter((t) => !isClosed(t.status)).length;
             return (
               <section key={g.key} className="min-w-0 break-inside-avoid">
                 <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b pb-2">
@@ -256,7 +256,7 @@ function Presentation({ o, onBack, onMeeting }: { o: DisplayOptions; onBack: () 
                     </THead>
                     <TBody>
                       {g.tasks.map((t) => (
-                        <TR key={t.id} className={cn(t.status === "done" && "text-muted-foreground")}>
+                        <TR key={t.id} className={cn(isClosed(t.status) && "text-muted-foreground")}>
                           <TD className="font-medium">
                             <Link to={`/projects/${t.projectId}?task=${t.id}`} className="hover:underline">{t.title}</Link>
                             {t.kind !== "task" && <span className="ml-2 text-xs text-muted-foreground">{TASK_KIND_LABELS[t.kind]}</span>}

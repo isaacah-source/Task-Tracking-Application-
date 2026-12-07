@@ -34,6 +34,7 @@ const STATUS_VARIANT: Record<Status, "muted" | "info" | "success" | "warning"> =
   notStarted: "muted",
   inProgress: "info",
   done: "success",
+  cancelled: "muted",
   onHold: "warning",
 };
 

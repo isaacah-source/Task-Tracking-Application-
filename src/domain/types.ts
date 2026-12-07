@@ -26,14 +26,21 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
 };
 
 
-export type Status = "notStarted" | "inProgress" | "done" | "onHold";
+export type Status = "notStarted" | "inProgress" | "done" | "onHold" | "cancelled";
 export const STATUS_LABELS: Record<Status, string> = {
   notStarted: "Not started",
   inProgress: "In progress",
   done: "Done",
   onHold: "On hold",
+  cancelled: "Cancelled",
 };
 export const OPEN_STATUSES: Status[] = ["notStarted", "inProgress", "onHold"];
+/** Statuses a person can pick from a list. Cancelling a task goes through its Cancel button, which asks why. */
+export const PICKABLE_STATUSES: Status[] = ["notStarted", "inProgress", "onHold", "done"];
+/** Finished one way or another: done, or (tasks only) cancelled. Closed work leaves the active lists. */
+export function isClosed(status: Status): boolean {
+  return status === "done" || status === "cancelled";
+}
 
 export type TaskKind = "task" | "event" | "milestone";
 export const TASK_KIND_LABELS: Record<TaskKind, string> = { task: "Task", event: "Event", milestone: "Milestone" };
@@ -145,6 +152,11 @@ export interface Task {
   sourceMeetingId: ID | null;
   /** The task this is a subtask of, in the same project. Subtasks have no subtasks of their own. */
   parentTaskId: ID | null;
+  /** Shown in its own High priority section at the top of the Task list and My work. */
+  highPriority: boolean;
+  /** Why the task was cancelled (required to cancel), or "". */
+  cancelReason: string;
+  /** When the task was marked done or cancelled. */
   completedAt: string | null;
 }
 
@@ -258,13 +270,35 @@ export interface MeetingNote {
   transcript: string;
 }
 
+export type IdeaCategory = "project" | "work" | "other";
+export const IDEA_CATEGORY_LABELS: Record<IdeaCategory, string> = { project: "Possible project", work: "Work to take on", other: "Other" };
+export type IdeaStatus = "new" | "discuss" | "adopted" | "notNow";
+export const IDEA_STATUS_LABELS: Record<IdeaStatus, string> = { new: "New", discuss: "Discuss at review", adopted: "Adopted", notNow: "Not now" };
+
+/** An idea in the Idea Parking Lot, waiting for the monthly review. */
+export interface Idea {
+  id: ID;
+  title: string;
+  details: string;
+  category: IdeaCategory;
+  departmentId: ID | null;
+  /** The monthly review that should look at it, "YYYY-MM". */
+  reviewMonth: string;
+  status: IdeaStatus;
+  /** The project started from it, once adopted. */
+  projectId: ID | null;
+  submittedById: ID | null;
+  submittedByEmail: string;
+  createdAt: string;
+}
+
 /**
  * One deletion, written before the item is removed. Stored in its own SharePoint list that
  * only admins can read (see README, "Deletion log").
  */
 export interface DeletionEntry {
   id: ID;
-  entityType: "project" | "task" | "dependency" | "membership" | "projectLink" | "stage" | "relationshipLink" | "department" | "outputType" | "lineOfEffort" | "meeting";
+  entityType: "project" | "task" | "dependency" | "membership" | "projectLink" | "stage" | "relationshipLink" | "department" | "outputType" | "lineOfEffort" | "meeting" | "idea";
   entityId: ID;
   /** What was deleted, in words. */
   summary: string;
@@ -293,6 +327,7 @@ export interface DataSet {
   budgetChanges: BudgetChange[];
   audit: AuditEntry[];
   meetings: MeetingNote[];
+  ideas: Idea[];
   /** Admin-only. Not loaded with the rest; see Repository.loadDeletions. */
   deletions: DeletionEntry[];
 }
@@ -304,6 +339,6 @@ export function emptyDataSet(): DataSet {
   return {
     departments: [], people: [], outputTypes: [], linesOfEffort: [], projects: [], tasks: [], dependencies: [],
     memberships: [], projectLinks: [], stages: [], relationshipLinks: [], budgetChanges: [],
-    audit: [], meetings: [], deletions: [],
+    audit: [], meetings: [], ideas: [], deletions: [],
   };
 }

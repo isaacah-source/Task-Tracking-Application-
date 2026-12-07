@@ -87,7 +87,7 @@ export const SCHEMA: { [K in TableName]: ListDef<K> } = {
     columns: {
       projectId: "ref", kind: "text", ownerId: "ref", startDate: "date", dueDate: "date",
       status: "text", effortHours: "number", durationDays: "number", estimatedCost: "number", notes: "note", sourceMeetingId: "ref",
-      parentTaskId: "ref", completedAt: "stamp",
+      parentTaskId: "ref", highPriority: "bool", cancelReason: "note", completedAt: "stamp",
     },
   }),
   dependencies: def({
@@ -161,6 +161,17 @@ export const SCHEMA: { [K in TableName]: ListDef<K> } = {
       transcript: "note",
     },
   }),
+  ideas: def({
+    table: "ideas",
+    listName: "FSI Ideas",
+    description: "The Idea Parking Lot: ideas for projects or work, reviewed monthly.",
+    title: (r) => r.title,
+    titleField: "title",
+    columns: {
+      details: "note", category: "text", departmentId: "ref", reviewMonth: "text", status: "text", projectId: "ref",
+      submittedById: "ref", submittedByEmail: "text", createdAt: "text",
+    },
+  }),
   deletions: def({
     table: "deletions",
     listName: "FSI Deletion Log",
@@ -177,6 +188,13 @@ export const SCHEMA: { [K in TableName]: ListDef<K> } = {
 export const ADMIN_ONLY_TABLES: TableName[] = ["deletions"];
 
 export const TABLES = Object.keys(SCHEMA) as TableName[];
+
+/**
+ * Lists added after a site was set up that the app can run without. Until an admin adds them
+ * (Admin > Connections > Update SharePoint lists) they load as empty, so nobody is stopped
+ * at the setup screen.
+ */
+export const OPTIONAL_TABLES: TableName[] = ["ideas"];
 
 export function columnName(field: string): string {
   return `fsi${field[0].toUpperCase()}${field.slice(1)}`;
