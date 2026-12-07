@@ -1,9 +1,9 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
 import type { ID, Status, Task, TaskKind } from "@/domain/types";
-import { STATUS_LABELS, TASK_KIND_LABELS } from "@/domain/types";
+import { PICKABLE_STATUSES, STATUS_LABELS, TASK_KIND_LABELS, isClosed } from "@/domain/types";
 import { checkAssignment } from "@/domain/conflicts";
 import { durationOf, followsPredecessors, linkedSchedule, predecessorIds, successorIds } from "@/domain/dependencies";
-import { CornerDownRight, Plus, Trash2 } from "lucide-react";
+import { Ban, CornerDownRight, Flag, Plus, Trash2 } from "lucide-react";
 import { formatDate } from "@/domain/dates";
 import { subtasksOf } from "@/domain/tasks";
 import { RuleError, type TaskInput } from "@/data/repository";
@@ -40,12 +40,12 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
   const project = data.projects.find((p) => p.id === projectId);
   // Projects a new task can go in: open ones this person can change.
   const projectChoices = chooseProject
-    ? data.projects.filter((p) => p.status !== "done" && repo.canEdit(p)).sort((a, b) => a.title.localeCompare(b.title))
+    ? data.projects.filter((p) => !isClosed(p.status) && repo.canEdit(p)).sort((a, b) => a.title.localeCompare(b.title))
     : [];
   const parent = data.tasks.find((t) => t.id === (task?.parentTaskId ?? parentTaskId)) ?? null;
   const canDelete = !!project && repo.canDelete(project);
   const subtasks = task ? subtasksOf(task.id, data.tasks) : [];
-  const openSubtasks = subtasks.filter((t) => t.status !== "done").length;
+  const openSubtasks = subtasks.filter((t) => !isClosed(t.status)).length;
   const initialPreds = task ? predecessorIds(task.id, data.dependencies) : [];
   const [preds, setPreds] = useState<ID[]>(initialPreds);
   const [shiftDown, setShiftDown] = useState<{ newDue: string } | null>(null);
@@ -55,7 +55,7 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
   const selfId = task?.id ?? "__new__";
   const asTask: Task = {
     ...v, id: selfId, sourceMeetingId: v.sourceMeetingId ?? null, parentTaskId: v.parentTaskId ?? null,
-    durationDays: v.durationDays ?? 0, completedAt: task?.completedAt ?? null,
+    durationDays: v.durationDays ?? 0, highPriority: !!v.highPriority, cancelReason: v.cancelReason ?? "", completedAt: task?.completedAt ?? null,
   };
   const follows = preds.length > 0 && followsPredecessors(v);
   const schedule = follows
@@ -115,6 +115,16 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
     }
   }
 
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  async function cancelTask() {
+    const n = await run(() => repo.cancelTask(task!.id, cancelReason));
+    if (n !== undefined) {
+      toast(`Task cancelled${n ? ` with ${n} open subtask${n === 1 ? "" : "s"}` : ""}. It is on the Completed page.`);
+      onClose();
+    }
+  }
+
   async function shift() {
     const n = await run((reason) => repo.shiftWithDownstream(task!.id, shiftDown!.newDue, reason));
     if (n !== undefined) {
@@ -135,7 +145,22 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
             </p>
           )}
         </DialogHeader>
-        {shiftDown ? (
+        {cancelling ? (
+          <form className="grid gap-3 text-sm" onSubmit={(e) => (e.preventDefault(), cancelTask())}>
+            <p>
+              Cancelling moves "{task!.title}" to the Completed page, listed with the other cancelled work
+              {openSubtasks ? `, along with its ${openSubtasks} open subtask${openSubtasks === 1 ? "" : "s"}` : ""}.
+              Work waiting on it is no longer held up.
+            </p>
+            <Field label="Why is it being cancelled? (required)">
+              <Textarea rows={3} autoFocus required value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="For example: the funder dropped this deliverable." />
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCancelling(false)}>Go back</Button>
+              <Button type="submit" variant="destructive" disabled={!cancelReason.trim()}><Ban />Cancel task</Button>
+            </DialogFooter>
+          </form>
+        ) : shiftDown ? (
           <div className="grid gap-3 text-sm">
             <p>Moving this task to {shiftDown.newDue} pushes it past work that waits on it. Move that work later by the same amount?</p>
             <DialogFooter>
@@ -145,6 +170,12 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
           </div>
         ) : (
           <form className="grid gap-4" onSubmit={(e) => (e.preventDefault(), save())}>
+            {task?.status === "cancelled" && (
+              <div className="rounded-md border border-slate-300 bg-slate-50 p-3 text-sm">
+                <span className="font-medium">Cancelled{task.completedAt ? ` ${formatDate(task.completedAt.slice(0, 10))}` : ""}.</span> {task.cancelReason}
+                {canEdit && <span className="text-muted-foreground"> To reopen it, set its status and save.</span>}
+              </div>
+            )}
             <fieldset disabled={!canEdit} className="grid gap-4">
               {chooseProject && !editing && (
                 <Field label="Project">
@@ -157,6 +188,11 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
               <Field label="What needs to happen">
                 <Input value={v.title} onChange={(e) => set("title", e.target.value)} required autoFocus={!editing} />
               </Field>
+              <label className="flex w-fit items-center gap-2 text-sm font-medium">
+                <input type="checkbox" checked={!!v.highPriority} onChange={(e) => set("highPriority", e.target.checked)} />
+                <Flag className="h-4 w-4 text-red-600" />High priority
+                <span className="font-normal text-muted-foreground">(listed first on the Task list and My work)</span>
+              </label>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Owner">
                   <PersonSelect people={data.people.filter((p) => p.role !== "viewer")} value={v.ownerId} onChange={(id) => set("ownerId", id)} allowEmpty />
@@ -193,7 +229,10 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
                 )}
                 <Field label="Status">
                   <Select value={v.status} onChange={(e) => set("status", e.target.value as Status)}>
-                    {Object.entries(STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    {/* Cancelling goes through its own button, which asks why. */}
+                    {(v.status === "cancelled" ? [...PICKABLE_STATUSES, "cancelled" as Status] : PICKABLE_STATUSES).map((k) => (
+                      <option key={k} value={k} disabled={k === "cancelled"}>{STATUS_LABELS[k]}</option>
+                    ))}
                   </Select>
                 </Field>
               </div>
@@ -252,8 +291,11 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
                   <Trash2 />Delete task
                 </Button>
               )}
+              {editing && canEdit && !isClosed(task!.status) && (
+                <Button type="button" variant="outline" onClick={() => setCancelling(true)}><Ban />Cancel task</Button>
+              )}
               {editing && <CompleteButton task={task!} onDone={onClose} className="h-9" />}
-              <Button type="button" variant="outline" onClick={onClose}>{canEdit ? "Cancel" : "Close"}</Button>
+              <Button type="button" variant="outline" onClick={onClose}>Close</Button>
               {canEdit && <Button type="submit">{editing ? "Save" : "Add task"}</Button>}
             </DialogFooter>
           </form>
@@ -269,7 +311,7 @@ function Subtasks({ task, subtasks, canEdit, onOpenTask }: { task: Task; subtask
   const [title, setTitle] = useState("");
   const [ownerId, setOwnerId] = useState<ID | null>(task.ownerId);
   const [dueDate, setDueDate] = useState<string | null>(null);
-  const done = subtasks.filter((t) => t.status === "done").length;
+  const done = subtasks.filter((t) => isClosed(t.status)).length;
 
   async function add() {
     if (!title.trim()) return;
@@ -303,14 +345,14 @@ function Subtasks({ task, subtasks, canEdit, onOpenTask }: { task: Task; subtask
               <input
                 type="checkbox"
                 aria-label={`Mark "${t.title}" done`}
-                checked={t.status === "done"}
-                disabled={!canEdit}
+                checked={isClosed(t.status)}
+                disabled={!canEdit || t.status === "cancelled"}
                 onChange={(e) => run(() => repo.updateTask(t.id, { status: e.target.checked ? "done" : "notStarted" }))}
               />
               <div className="min-w-0 flex-1">
                 {onOpenTask ? (
-                  <button type="button" className={`text-left hover:underline ${t.status === "done" ? "text-muted-foreground line-through" : ""}`} onClick={() => onOpenTask(t)}>{t.title}</button>
-                ) : <span className={t.status === "done" ? "text-muted-foreground line-through" : ""}>{t.title}</span>}
+                  <button type="button" className={`text-left hover:underline ${isClosed(t.status) ? "text-muted-foreground line-through" : ""}`} onClick={() => onOpenTask(t)}>{t.title}</button>
+                ) : <span className={isClosed(t.status) ? "text-muted-foreground line-through" : ""}>{t.title}</span>}
                 <div className="text-xs text-muted-foreground">
                   {[t.ownerId && personName(data, t.ownerId), t.dueDate && `Due ${formatDate(t.dueDate)}`].filter(Boolean).join(" · ")}
                 </div>
@@ -343,4 +385,9 @@ function ReadOnlyDate({ date, empty }: { date: string | null; empty: string }) {
       {date ? formatDate(date) : <span className="text-muted-foreground">{empty}</span>}
     </div>
   );
+}
+
+/** Marks a high-priority task in lists. */
+export function HighPriorityMark() {
+  return <Flag className="mr-1 inline h-3.5 w-3.5 shrink-0 text-red-600" aria-label="High priority" />;
 }

@@ -6,13 +6,14 @@ import { canWrite } from "@/domain/permissions";
 import { departmentTree } from "@/domain/permissions";
 import { activeStage, nextMilestone } from "@/domain/transitions";
 import type { Status } from "@/domain/types";
-import { STATUS_LABELS } from "@/domain/types";
+import { PICKABLE_STATUSES, STATUS_LABELS, isClosed } from "@/domain/types";
 import { DateText, DepartmentSelect, DueFlag, Empty, PageHeader, StatusBadge, departmentOptions, deptName, money, personName } from "@/components/common";
 import { ProjectForm, blankProject } from "@/components/ProjectForm";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { ProjectCompleteButton } from "@/components/CompleteButton";
 
 export default function ProjectsPage() {
   const { data, me, today, run, repo } = useStore();
@@ -33,7 +34,7 @@ export default function ProjectsPage() {
       .filter((p) => !depts || depts.has(p.departmentId))
       .filter((p) => !loe || (loe === "none" ? !p.lineOfEffortId : p.lineOfEffortId === loe))
       .filter((p) => !type || p.outputTypeIds.includes(type))
-      .filter((p) => (status === "open" ? p.status !== "done" : !status || p.status === status))
+      .filter((p) => (status === "open" ? !isClosed(p.status) : !status || p.status === status))
       .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
   }, [data, q, dept, type, status, loe]);
 
@@ -68,7 +69,7 @@ export default function ProjectsPage() {
         <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
           <option value="open">Open projects</option>
           <option value="">All projects</option>
-          {Object.entries(STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          {PICKABLE_STATUSES.map((k) => <option key={k} value={k}>{STATUS_LABELS[k]}</option>)}
         </Select>
       </div>
 
@@ -128,7 +129,12 @@ export default function ProjectsPage() {
                       </span>
                     )}
                   </TD>
-                  <TD className="whitespace-nowrap"><StatusBadge status={p.status} /></TD>
+                  <TD>
+                    <div className="flex flex-col items-start gap-1.5">
+                      <StatusBadge status={p.status} />
+                      <ProjectCompleteButton project={p} />
+                    </div>
+                  </TD>
                 </TR>
               );
             })}

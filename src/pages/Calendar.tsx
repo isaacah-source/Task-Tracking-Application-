@@ -6,6 +6,7 @@ import { startOfMonth } from "@/domain/dates";
 import { departmentOptions, PageHeader, personName } from "@/components/common";
 import { MonthCalendar, type CalendarItem } from "@/components/MonthCalendar";
 import { Select } from "@/components/ui/input";
+import { isClosed } from "@/domain/types";
 
 /** Org-wide calendar, narrowed to a department or sub-department when chosen. */
 export default function CalendarPage() {
@@ -20,11 +21,12 @@ export default function CalendarPage() {
     const out: CalendarItem[] = [];
     for (const p of data.projects) {
       if (!inScope(p.departmentId) || !p.dueDate) continue;
-      out.push({ id: `p${p.id}`, date: p.dueDate, label: `Due: ${p.title}`, href: `/projects/${p.id}`, tone: p.status === "done" ? "done" : "project", title: `Project due: ${p.title}` });
+      out.push({ id: `p${p.id}`, date: p.dueDate, label: `Due: ${p.title}`, href: `/projects/${p.id}`, tone: isClosed(p.status) ? "done" : "project", title: `Project due: ${p.title}` });
     }
     for (const t of data.tasks) {
       const p = data.projects.find((x) => x.id === t.projectId);
-      if (!p || !inScope(p.departmentId) || !t.dueDate) continue;
+      // Cancelled work does not belong on the calendar; it is on the Completed page.
+      if (!p || !inScope(p.departmentId) || !t.dueDate || t.status === "cancelled") continue;
       if (t.kind === "task" && !showTasks) continue;
       const overdue = dueFlag(t.dueDate, t.status, today) === "overdue";
       out.push({
@@ -33,7 +35,7 @@ export default function CalendarPage() {
         endDate: t.kind === "event" && t.startDate && t.startDate < t.dueDate ? t.dueDate : undefined,
         label: t.title,
         href: `/projects/${t.projectId}?task=${t.id}`,
-        tone: t.status === "done" ? "done" : overdue ? "overdue" : t.kind,
+        tone: isClosed(t.status) ? "done" : overdue ? "overdue" : t.kind,
         title: `${t.title} · ${personName(data, t.ownerId)} · ${p.title}`,
       });
     }

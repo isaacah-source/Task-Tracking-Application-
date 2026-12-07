@@ -3,6 +3,7 @@
 // project to that stage's owner and department.
 
 import type { ID, Project, Stage, Task } from "./types";
+import { isClosed } from "./types";
 
 export function stagesFor(projectId: ID, stages: Stage[]): Stage[] {
   return stages.filter((s) => s.projectId === projectId).sort((a, b) => a.order - b.order);
@@ -58,7 +59,7 @@ export function stagesTriggeredBy(task: Task, stages: Stage[]): Stage[] {
 /** The project's earliest open milestone task, or null. */
 export function nextMilestone(projectId: ID, tasks: Task[]): Task | null {
   return tasks
-    .filter((t) => t.projectId === projectId && t.kind === "milestone" && t.status !== "done")
+    .filter((t) => t.projectId === projectId && t.kind === "milestone" && !isClosed(t.status))
     .sort((a, b) => (a.dueDate ?? "9999-12-31").localeCompare(b.dueDate ?? "9999-12-31"))[0] ?? null;
 }
 

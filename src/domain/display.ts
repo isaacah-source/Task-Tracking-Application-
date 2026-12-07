@@ -3,7 +3,7 @@
 // be bookmarked or shared.
 
 import type { DataSet, ID, Project, Task, TaskKind } from "./types";
-import { TASK_KIND_LABELS } from "./types";
+import { TASK_KIND_LABELS, isClosed } from "./types";
 import { addDays, endOfMonth, endOfQuarter, formatDate, startOfMonth, startOfQuarter } from "./dates";
 import { blockedTaskIds, topoOrder } from "./dependencies";
 import { dueFlag } from "./flags";
@@ -130,15 +130,17 @@ export function buildDisplay(data: Pick<DataSet, "projects" | "tasks" | "depende
 
   const tasks = data.tasks.filter((t) => {
     if (!projectIds.has(t.projectId)) return false;
+    // Cancelled work is not shown in meetings; it lives on the Completed page.
+    if (t.status === "cancelled") return false;
     if (o.scope === "people" && !(t.ownerId && o.personIds.includes(t.ownerId))) return false;
     if (!o.kinds.includes(t.kind)) return false;
-    if (o.status === "open" && t.status === "done") return false;
-    if (o.status === "closed" && t.status !== "done") return false;
-    if (o.window === "overdue") return t.status !== "done" && !!t.dueDate && t.dueDate < today;
+    if (o.status === "open" && isClosed(t.status)) return false;
+    if (o.status === "closed" && !isClosed(t.status)) return false;
+    if (o.window === "overdue") return !isClosed(t.status) && !!t.dueDate && t.dueDate < today;
     if (!range) return true;
     if (!t.startDate && !t.dueDate) return o.includeUndated;
     // "Next N days" windows also keep overdue open work.
-    if ((o.window === "next7" || o.window === "next30") && t.status !== "done" && t.dueDate && t.dueDate < today) return true;
+    if ((o.window === "next7" || o.window === "next30") && !isClosed(t.status) && t.dueDate && t.dueDate < today) return true;
     return inRange(t, range);
   });
 
@@ -165,7 +167,7 @@ export function buildDisplay(data: Pick<DataSet, "projects" | "tasks" | "depende
   // Projects: unfinished first, soonest due first. Everything else: by name. "None" goes last.
   const projectRank = (id: string) => {
     const p = data.projects.find((x) => x.id === id);
-    return `${p?.status === "done" ? 1 : 0}${p?.dueDate ?? "9999-12-31"}`;
+    return `${p && isClosed(p.status) ? 1 : 0}${p?.dueDate ?? "9999-12-31"}`;
   };
   const sortedGroups = [...groups.values()].sort((a, b) =>
     a.key === "none" ? 1 : b.key === "none" ? -1
@@ -176,8 +178,8 @@ export function buildDisplay(data: Pick<DataSet, "projects" | "tasks" | "depende
   const blocked = blockedTaskIds(data.tasks, data.dependencies);
   const stats = {
     total: tasks.length,
-    open: tasks.filter((t) => t.status !== "done").length,
-    done: tasks.filter((t) => t.status === "done").length,
+    open: tasks.filter((t) => !isClosed(t.status)).length,
+    done: tasks.filter((t) => isClosed(t.status)).length,
     overdue: tasks.filter((t) => dueFlag(t.dueDate, t.status, today) === "overdue").length,
     dueSoon: tasks.filter((t) => dueFlag(t.dueDate, t.status, today) === "dueSoon").length,
     blocked: tasks.filter((t) => blocked.has(t.id)).length,

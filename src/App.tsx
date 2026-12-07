@@ -31,6 +31,9 @@ import MeetingDisplayPage from "@/pages/MeetingDisplay";
 import PlanPage from "@/pages/Plan";
 import AskPage from "@/pages/Ask";
 import AdminPage from "@/pages/Admin";
+import CompletedPage from "@/pages/Completed";
+import IdeasPage from "@/pages/Ideas";
+import { ClaudeRelayProvider, setAIProvider } from "@/integrations/ai/provider";
 
 type Boot =
   | { state: "loading" }
@@ -62,6 +65,7 @@ async function start(): Promise<Boot> {
   if (missing.length) return { state: "setup", repo, auth, cfg, missing };
   await repo.refresh();
   repo.me = repo.data.people.find((p) => p.email.toLowerCase() === email && p.active) ?? null;
+  if (cfg.claudeRelayUrl) setAIProvider(new ClaudeRelayProvider(cfg.claudeRelayUrl, auth.idToken));
   const tracker = cfg.trackerFolderUrl
     ? new WorkbookRelationshipTracker(cfg.trackerFolderUrl, cfg.trackerWorkbookName, auth.token)
     : new UnconfiguredRelationshipTracker();
@@ -158,6 +162,8 @@ export default function App() {
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:id" element={<ProjectDetailPage />} />
           <Route path="tasks" element={<TasksPage />} />
+          <Route path="completed" element={<CompletedPage />} />
+          <Route path="ideas" element={<IdeasPage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="people" element={<PeoplePage />} />
           <Route path="org" element={<OrgChartPage />} />

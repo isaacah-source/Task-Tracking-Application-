@@ -5,6 +5,7 @@ import type { ID, Person } from "@/domain/types";
 import { departmentTree, effectiveManagers, isAdmin } from "@/domain/permissions";
 import { DepartmentSelect, Empty, PageHeader, deptName } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
+import { isClosed } from "@/domain/types";
 
 /**
  * Who reports to whom. Uses each person's "Reports to"; anyone without one sits under their
@@ -79,7 +80,7 @@ function PersonCard({ person }: { person: Person }) {
   const { data, me } = useStore();
   const owns = data.departments.filter((d) => d.ownerId === person.id);
   const leads = person.role === "deptLead" ? person.leadDepartmentIds.map((id) => data.departments.find((d) => d.id === id)?.name).filter(Boolean) : [];
-  const open = data.tasks.filter((t) => t.ownerId === person.id && t.status !== "done").length;
+  const open = data.tasks.filter((t) => t.ownerId === person.id && !isClosed(t.status)).length;
   return (
     <div className={`inline-block w-48 rounded-lg border bg-card p-3 text-left shadow-sm ${owns.length ? "border-primary" : ""}`}>
       <div className="font-semibold leading-tight">{person.name}</div>

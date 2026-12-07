@@ -14,6 +14,7 @@ const BAR_COLOR: Record<Task["status"], string> = {
   inProgress: "bg-blue-600",
   done: "bg-emerald-600",
   onHold: "bg-amber-500",
+  cancelled: "bg-slate-300",
 };
 
 /**

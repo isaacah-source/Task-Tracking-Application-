@@ -1,11 +1,12 @@
 import { CheckCircle2 } from "lucide-react";
-import type { Task } from "@/domain/types";
+import type { Project, Task } from "@/domain/types";
 import { blockers } from "@/domain/dependencies";
 import { subtasksOf } from "@/domain/tasks";
 import { useStore } from "@/data/store";
 import { cn } from "@/lib/utils";
 import { handoffMessage } from "./common";
 import { Button } from "./ui/button";
+import { isClosed } from "@/domain/types";
 
 /**
  * One-click "mark this task done", for any list that shows a task. Shown only to people who
@@ -18,7 +19,7 @@ export function CompleteButton({ task, iconOnly = false, className, onDone }: {
 }) {
   const { data, repo, run, toast } = useStore();
   const project = data.projects.find((p) => p.id === task.projectId);
-  if (task.status === "done" || !project || !repo.canEdit(project)) return null;
+  if (isClosed(task.status) || !project || !repo.canEdit(project)) return null;
   const waiting = blockers(task, data.tasks, data.dependencies);
   const label = waiting.length
     ? `Waiting on ${waiting.map((t) => `"${t.title}"`).join(", ")}`
@@ -27,7 +28,7 @@ export function CompleteButton({ task, iconOnly = false, className, onDone }: {
   async function complete() {
     const ok = await run(async () => {
       const { handedOff } = await repo.updateTask(task.id, { status: "done" });
-      const open = subtasksOf(task.id, data.tasks).filter((s) => s.status !== "done").length;
+      const open = subtasksOf(task.id, data.tasks).filter((s) => !isClosed(s.status)).length;
       toast([
         "Marked complete.",
         handedOff.length ? handoffMessage(handedOff, data) : "",
@@ -55,6 +56,39 @@ export function CompleteButton({ task, iconOnly = false, className, onDone }: {
       }}
     >
       <CheckCircle2 />{!iconOnly && "Complete"}
+    </Button>
+  );
+}
+
+/**
+ * Marks a project complete. Shown to people who can change it while it is open. If tasks are
+ * still open it asks first; they stay open on the task list until someone finishes or cancels
+ * them. Completed projects are listed on the Completed page.
+ */
+export function ProjectCompleteButton({ project, className }: { project: Project; className?: string }) {
+  const { data, repo, run, toast } = useStore();
+  if (isClosed(project.status) || !repo.canEdit(project)) return null;
+  const open = data.tasks.filter((t) => t.projectId === project.id && !isClosed(t.status)).length;
+
+  async function complete() {
+    if (open && !confirm(`"${project.title}" still has ${open} open task${open === 1 ? "" : "s"}. Complete the project anyway? Open tasks stay on the task list until they are done or cancelled.`)) return;
+    const ok = await run(async () => {
+      await repo.updateProject(project.id, { status: "done" });
+      return true;
+    });
+    if (ok) toast("Project completed. It is listed on the Completed page.");
+  }
+
+  return (
+    <Button
+      type="button" size="sm" variant="outline" className={cn("print:hidden", className)} title={`Mark "${project.title}" complete`}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        void complete();
+      }}
+    >
+      <CheckCircle2 />Complete project
     </Button>
   );
 }

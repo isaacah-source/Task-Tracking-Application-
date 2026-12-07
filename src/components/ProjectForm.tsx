@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Project, Status } from "@/domain/types";
-import { STATUS_LABELS } from "@/domain/types";
+import { PICKABLE_STATUSES, STATUS_LABELS } from "@/domain/types";
 import type { ProjectInput } from "@/data/repository";
 import { useStore } from "@/data/store";
 import { DepartmentSelect, Field, LineOfEffortSelect, PersonSelect } from "./common";
@@ -86,7 +86,7 @@ export function ProjectForm({ initial, onSubmit, submitLabel, onCancel, disabled
         </Field>
         <Field label="Status">
           <Select value={v.status} onChange={(e) => set("status", e.target.value as Status)} disabled={disabled}>
-            {Object.entries(STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            {PICKABLE_STATUSES.map((k) => <option key={k} value={k}>{STATUS_LABELS[k]}</option>)}
           </Select>
         </Field>
       </div>

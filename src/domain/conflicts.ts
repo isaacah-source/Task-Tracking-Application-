@@ -5,6 +5,7 @@
 import type { Dependency, ID, Person, Project, Task } from "./types";
 import { addDays, daysBetween, formatShort } from "./dates";
 import { bookedHours, capacityForWindow, effortSpan } from "./load";
+import { isClosed } from "./types";
 
 export interface AssignmentProposal {
   title: string;
@@ -65,7 +66,7 @@ export function checkAssignment(p: AssignmentProposal, ctx: ConflictContext, tod
 
   // ---- Timing: other deadlines and events for the same person ----
   if (owner && p.dueDate) {
-    const open = ctx.tasks.filter((t) => t.ownerId === owner.id && t.status !== "done" && t.dueDate);
+    const open = ctx.tasks.filter((t) => t.ownerId === owner.id && !isClosed(t.status) && t.dueDate);
     const near = open.filter((t) => Math.abs(daysBetween(t.dueDate!, p.dueDate!)) <= DEADLINE_CLUSTER_DAYS && t.kind !== "event");
     if (near.length) {
       out.push({
@@ -110,7 +111,7 @@ export function checkAssignment(p: AssignmentProposal, ctx: ConflictContext, tod
   if (project && p.estimatedCost > 0) {
     const committed =
       project.actualSpend +
-      ctx.tasks.filter((t) => t.projectId === project.id && t.status !== "done").reduce((s, t) => s + (t.estimatedCost || 0), 0);
+      ctx.tasks.filter((t) => t.projectId === project.id && !isClosed(t.status)).reduce((s, t) => s + (t.estimatedCost || 0), 0);
     const after = committed + p.estimatedCost;
     if (project.plannedBudget <= 0) {
       out.push({ kind: "money", severity: "warning", message: `"${project.title}" has no planned budget yet, so this ${money(p.estimatedCost)} is unplanned.` });

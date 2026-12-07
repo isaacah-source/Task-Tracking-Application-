@@ -2,12 +2,13 @@
 
 import type { Status } from "./types";
 import { addDays, endOfMonth, endOfQuarter, startOfMonth, startOfQuarter, startOfWeek } from "./dates";
+import { isClosed } from "./types";
 
 export type DueFlag = "overdue" | "dueSoon" | null;
 
-/** "Due soon" means due today or within the next 7 days. Done work never gets a flag. */
+/** "Due soon" means due today or within the next 7 days. Done or cancelled work never gets a flag. */
 export function dueFlag(dueDate: string | null, status: Status, todayIso: string): DueFlag {
-  if (!dueDate || status === "done") return null;
+  if (!dueDate || isClosed(status)) return null;
   if (dueDate < todayIso) return "overdue";
   if (dueDate <= addDays(todayIso, 7)) return "dueSoon";
   return null;
@@ -52,7 +53,7 @@ export function inReview(
 ): boolean {
   const w = reviewWindow(period, todayIso);
   if (!w) return true;
-  if (item.status === "done") {
+  if (isClosed(item.status)) {
     // Reviews also show what got finished during the period.
     const done = item.completedAt?.slice(0, 10);
     return !!done && done >= w.from && done <= w.to && period !== "daily";
