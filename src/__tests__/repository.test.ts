@@ -606,3 +606,61 @@ describe("idea parking lot", () => {
     expect(aaron.data.ideas.some((i) => i.id === "1")).toBe(false);
   });
 });
+
+describe("undo last action", () => {
+  async function act<T>(repo: Repository, fn: () => Promise<T>, undoable = true): Promise<T> {
+    repo.startAction();
+    try {
+      return await fn();
+    } finally {
+      repo.finishAction(undoable);
+    }
+  }
+
+  it("puts back a completed task and the work that moved with it", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    const before11 = { ...repo.task("11") };
+    await act(repo, () => repo.updateTask("9", { status: "done" }));
+    expect(repo.task("11").startDate).not.toBe(before11.startDate);
+    expect(repo.lastAction()?.label).toBe('Mark task "Scenario design" done');
+    const out = await act(repo, () => repo.undoLast());
+    expect(out.skipped).toBe(0);
+    expect(repo.task("9")).toMatchObject({ status: "inProgress", completedAt: null });
+    expect(repo.task("11")).toMatchObject({ startDate: before11.startDate, dueDate: before11.dueDate });
+    // The undo is in the history, and is not itself undoable.
+    expect(repo.data.audit.some((a) => a.entityId === "9" && a.reason.startsWith("Undo:"))).toBe(true);
+    expect(repo.lastAction()).toBeNull();
+  });
+
+  it("removes what an action added, and undoes several steps in order", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    const idea = await act(repo, () => repo.addIdea({ title: "Podcast" }));
+    await act(repo, () => repo.updateIdea(idea.id, { status: "discuss" }));
+    await act(repo, () => repo.undoLast());
+    expect(repo.data.ideas.find((i) => i.id === idea.id)?.status).toBe("new");
+    await act(repo, () => repo.undoLast());
+    expect(repo.data.ideas.some((i) => i.id === idea.id)).toBe(false);
+  });
+
+  it("refuses to undo a deletion", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    await act(repo, () => repo.deleteTask("19"));
+    expect(repo.lastAction()?.blocked).toMatch(/deletion/);
+    await expect(repo.undoLast()).rejects.toBeInstanceOf(RuleError);
+  });
+
+  it("leaves a field alone when someone changed it since", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    await act(repo, () => repo.updateTask("19", { notes: "mine", effortHours: 30 }));
+    await repo.updateTask("19", { notes: "someone else's" }); // outside any action, like a refresh
+    const out = await act(repo, () => repo.undoLast());
+    expect(out.skipped).toBe(1);
+    expect(repo.task("19")).toMatchObject({ notes: "someone else's", effortHours: 20 });
+  });
+
+  it("does not record autosaves", async () => {
+    const { repo } = await repoAs("Ike Harris");
+    await act(repo, () => repo.updateMeeting(repo.data.meetings[0].id, { notes: "typing..." }), false);
+    expect(repo.lastAction()).toBeNull();
+  });
+});

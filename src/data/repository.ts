@@ -5,7 +5,7 @@
 
 import type {
   AuditEntry, DeletionEntry, Idea, DataSet, Department, ID, LineOfEffort, MeetingNote, Membership, MembershipStatus, OutputType, Person,
-  Project, RelationshipLink, Row, Stage, TableName, Task,
+  Project, RelationshipLink, Row, Stage, Status, TableName, Task,
 } from "@/domain/types";
 import { emptyDataSet, isClosed, STATUS_LABELS } from "@/domain/types";
 import type { Backend, NewRow } from "./backend";
@@ -69,6 +69,23 @@ function wholeDays(n: number | undefined): number {
   return n && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
+type Change =
+  | { kind: "create"; table: TableName; id: ID }
+  | { kind: "update"; table: TableName; id: ID; before: Record<string, unknown>; after: Record<string, unknown> }
+  | { kind: "remove"; table: TableName; id: ID };
+interface UndoableAction {
+  label: string;
+  at: string;
+  changes: Change[];
+}
+/** History lists: kept as written, never undone. */
+const LOG_TABLES = new Set<TableName>(["audit", "budgetChanges", "deletions"]);
+const TABLE_NOUNS: Partial<Record<TableName, string>> = {
+  tasks: "task", projects: "project", ideas: "idea", meetings: "meeting note", dependencies: "task link", memberships: "invitation",
+  stages: "stage", projectLinks: "project link", relationshipLinks: "relationship link", departments: "department", people: "person",
+  outputTypes: "output type", linesOfEffort: "line of effort",
+};
+
 function changedKeys<T extends object>(before: T, patch: Partial<T>): (keyof T & string)[] {
   return (Object.keys(patch) as (keyof T & string)[]).filter((k) => stringify(before[k]) !== stringify(patch[k]));
 }
@@ -98,23 +115,118 @@ export class Repository {
     return this.now().toISOString();
   }
 
+  // ---- Undo ----
+  //
+  // Each person action (one store.run) is journaled: rows it added and the old values of rows
+  // it changed. "Undo last action" removes what it added and puts changed fields back. Log
+  // lists (audit, budget, deletion) are history and are never undone. An action that deleted
+  // something cannot be undone here; the deletion log keeps a copy.
+
+  private journal: Change[] | null = null;
+  private undoStack: UndoableAction[] = [];
+
+  /** Called by the store before an action runs. A nested call joins the outer action. */
+  startAction(): void {
+    if (!this.journal) this.journal = [];
+  }
+
+  /** Called by the store after an action, whether or not it finished. */
+  finishAction(undoable = true): void {
+    const changes = this.journal ?? [];
+    this.journal = null;
+    if (!undoable || !changes.some((c) => !LOG_TABLES.has(c.table))) return;
+    this.undoStack.push({ label: this.describe(changes), at: this.nowIso(), changes });
+    if (this.undoStack.length > 20) this.undoStack.shift();
+  }
+
+  /** What "Undo" would reverse, or null when there is nothing. `blocked` says why it cannot. */
+  lastAction(): { label: string; blocked: string | null } | null {
+    const a = this.undoStack.at(-1);
+    if (!a) return null;
+    const deleted = a.changes.some((c) => c.kind === "remove" && !LOG_TABLES.has(c.table));
+    return { label: a.label, blocked: deleted ? "A deletion can't be undone here. The admin deletion log keeps a copy." : null };
+  }
+
+  /**
+   * Reverses the last action. Returns what was undone and how many fields were left alone
+   * because someone changed them since.
+   */
+  async undoLast(): Promise<{ label: string; skipped: number }> {
+    const last = this.lastAction();
+    if (!last) throw new RuleError(["There is nothing to undo."]);
+    if (last.blocked) throw new RuleError([last.blocked]);
+    const action = this.undoStack.pop()!;
+    let skipped = 0;
+    for (const c of [...action.changes].reverse()) {
+      if (LOG_TABLES.has(c.table)) continue;
+      const rows = this.data[c.table] as { id: ID }[];
+      const cur = rows.find((r) => r.id === c.id) as Record<string, unknown> | undefined;
+      if (c.kind === "create") {
+        if (cur) {
+          await this.backend.remove(c.table, c.id);
+          rows.splice(rows.indexOf(cur as { id: ID }), 1);
+        }
+        continue;
+      }
+      if (c.kind !== "update" || !cur) continue;
+      // Put back only fields still holding what this action wrote.
+      const back = Object.fromEntries(Object.keys(c.before).filter((k) => stringify(cur[k]) === stringify(c.after[k])).map((k) => [k, c.before[k]]));
+      skipped += Object.keys(c.before).length - Object.keys(back).length;
+      if (!Object.keys(back).length) continue;
+      await this.backend.update(c.table, c.id, back);
+      const i = rows.indexOf(cur as { id: ID });
+      rows[i] = { ...cur, ...back } as { id: ID };
+      if (c.table === "tasks" || c.table === "projects") {
+        const projectId = c.table === "projects" ? c.id : String(cur.projectId ?? "");
+        for (const k of Object.keys(back)) {
+          await this.log(c.table === "tasks" ? "task" : "project", c.id, projectId || null, k, c.after[k], back[k], `Undo: ${action.label}`);
+        }
+      }
+    }
+    return { label: action.label, skipped };
+  }
+
+  private describe(changes: Change[]): string {
+    const first = changes.find((c) => !LOG_TABLES.has(c.table) && c.kind !== "remove") ?? changes.find((c) => !LOG_TABLES.has(c.table))!;
+    const row = (this.data[first.table] as { id: ID }[]).find((r) => r.id === first.id) as Record<string, unknown> | undefined;
+    const name = String(row?.title ?? row?.name ?? "");
+    const noun = TABLE_NOUNS[first.table] ?? "item";
+    const what = name ? `${noun} "${name}"` : noun;
+    if (first.kind === "create") return `Add ${what}`;
+    if (first.kind === "remove") return `Delete ${what}`;
+    const status = first.after.status as Status | undefined;
+    if (status && (first.table === "tasks" || first.table === "projects")) return `Mark ${what} ${STATUS_LABELS[status].toLowerCase()}`;
+    return `Change ${what}`;
+  }
+
   // ---- Write-through helpers ----
 
   private async create<K extends TableName>(table: K, row: NewRow<K>): Promise<Row<K>> {
     const created = await this.backend.create(table, row);
     (this.data[table] as Row<K>[]).push(created);
+    this.journal?.push({ kind: "create", table, id: created.id });
     return created;
   }
 
   private async update<K extends TableName>(table: K, id: ID, patch: Partial<Row<K>>): Promise<void> {
     if (!Object.keys(patch).length) return;
-    await this.backend.update(table, id, patch);
     const rows = this.data[table] as Row<K>[];
+    const prior = rows.find((r) => r.id === id) as Record<string, unknown> | undefined;
+    await this.backend.update(table, id, patch);
     const i = rows.findIndex((r) => r.id === id);
     if (i >= 0) rows[i] = { ...rows[i], ...patch };
+    if (this.journal && prior) {
+      const keys = Object.keys(patch);
+      this.journal.push({
+        kind: "update", table, id,
+        before: Object.fromEntries(keys.map((k) => [k, prior[k]])),
+        after: Object.fromEntries(keys.map((k) => [k, (patch as Record<string, unknown>)[k]])),
+      });
+    }
   }
 
   private async remove(table: TableName, id: ID): Promise<void> {
+    this.journal?.push({ kind: "remove", table, id });
     await this.backend.remove(table, id);
     const rows = this.data[table] as { id: ID }[];
     const i = rows.findIndex((r) => r.id === id);

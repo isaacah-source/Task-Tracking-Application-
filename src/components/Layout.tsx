@@ -8,6 +8,7 @@ import { isAdmin } from "@/domain/permissions";
 import { ROLE_LABELS } from "@/domain/types";
 import { Select } from "./ui/input";
 import { cn } from "@/lib/utils";
+import { UndoButton } from "./UndoButton";
 
 const NAV = [
   { to: "/", label: "My work", icon: Home, end: true },
@@ -70,6 +71,7 @@ export function Layout() {
           ))}
         </nav>
         <div className="border-t p-4 text-xs text-muted-foreground">
+          {me && <UndoButton className="mb-3" />}
           {mode === "demo" && switchUser ? (
             <label className="grid gap-1">
               <span className="font-medium text-foreground">Demo: viewing as</span>
@@ -145,6 +147,7 @@ export function Layout() {
               </NavLink>
             ))}
             <div className="mt-3 border-t pt-4 text-sm text-muted-foreground">
+              {me && <UndoButton className="mb-4" />}
               {mode === "demo" && switchUser ? (
                 <label className="grid gap-1">
                   <span className="font-medium text-foreground">Demo: viewing as</span>

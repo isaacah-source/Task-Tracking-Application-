@@ -59,6 +59,14 @@ loads sample departments, people, and projects. Nothing is saved.
   it. Ideas are grouped by review month (anything not yet reviewed moves up to this month).
   Set each to Discuss at review, Adopted or Not now, or start a project from it. Anyone who can
   make changes can edit ideas; the person who added one, or an admin, can delete it.
+- **Undo last action.** The button at the bottom of the side panel (under More on phones)
+  reverses the last change you made in this browser tab, and names it first: for example
+  "Mark task "Draft sections 4-6" done". It also reverses what the app did along with it, such as
+  moving the tasks that waited on it. Click again to step further back (up to 20). It leaves
+  alone any field someone else has changed since, and says so. History keeps both the change
+  and the undo. Deletions can't be undone this way (each asks first, and the admin deletion
+  log keeps a copy), and neither can meeting notes, which save as you type. Undo is per tab:
+  reloading the page clears it.
 - **Wide tables.** When a table is wider than the screen, its sideways scrollbar stays pinned to
   the bottom of the screen until you reach the end of the table.
 - **Date changes need a reason.** Changing a project or task start or due date asks why. The
