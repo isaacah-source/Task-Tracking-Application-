@@ -20,11 +20,13 @@ import { Input, Select, Textarea } from "./ui/input";
  * Create or edit a task. Shows conflicts live and enforces dependency order on save. Pass
  * `parentTaskId` to add a subtask; `onOpenTask` lets the subtask list open one of them.
  * `chooseProject` adds a project picker for a new task started outside a project page;
- * `projectId` is then the one picked at first, and `ownerId` the starting owner.
+ * `projectId` is then the one picked at first, and `ownerId` the starting owner. `start` fills in
+ * other fields of a new task, and `intro` is a line shown under the title.
  */
-export function TaskDialog({ open, onClose, projectId: startProjectId, task, canEdit, parentTaskId = null, onOpenTask, chooseProject = false, ownerId = null }: {
+export function TaskDialog({ open, onClose, projectId: startProjectId, task, canEdit, parentTaskId = null, onOpenTask, chooseProject = false, ownerId = null, start, intro }: {
   open: boolean; onClose: () => void; projectId: ID; task?: Task | null; canEdit: boolean;
   parentTaskId?: ID | null; onOpenTask?: (t: Task) => void; chooseProject?: boolean; ownerId?: ID | null;
+  start?: Partial<Pick<TaskInput, "title" | "dueDate" | "notes">>; intro?: string;
 }) {
   const { data, run, today, repo, toast } = useStore();
   const editing = !!task;
@@ -33,7 +35,7 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
       ? { ...task }
       : {
           projectId: startProjectId, title: "", kind: "task", ownerId, startDate: null, dueDate: null, status: "notStarted",
-          effortHours: 0, estimatedCost: 0, notes: "", parentTaskId,
+          effortHours: 0, estimatedCost: 0, notes: "", parentTaskId, ...start,
         },
   );
   const projectId = v.projectId;
@@ -138,6 +140,7 @@ export function TaskDialog({ open, onClose, projectId: startProjectId, task, can
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{editing ? (canEdit ? (parent ? "Edit subtask" : "Edit task") : task!.title) : parent ? "Add a subtask" : "Add a task"}</DialogTitle>
+          {intro && !editing && <p className="text-sm text-muted-foreground">{intro}</p>}
           {parent && (
             <p className="text-sm text-muted-foreground">
               Subtask of{" "}

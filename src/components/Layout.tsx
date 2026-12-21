@@ -9,6 +9,7 @@ import { ROLE_LABELS } from "@/domain/types";
 import { Select } from "./ui/input";
 import { cn } from "@/lib/utils";
 import { UndoButton } from "./UndoButton";
+import { FollowUpTask } from "./FollowUpTask";
 
 const NAV = [
   { to: "/", label: "My work", icon: Home, end: true },
@@ -182,6 +183,7 @@ export function Layout() {
         )}
         <div className="mx-auto max-w-7xl p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:p-8">
           <Outlet />
+          <FollowUpTask />
         </div>
       </main>
     </div>
