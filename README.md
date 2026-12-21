@@ -467,3 +467,11 @@ Code layout:
 - `src/data/memoryBackend.ts` and `src/data/seed.ts`: demo mode and tests.
 - `src/integrations/`: Relationship Tracker adapter, Teams transcription, and the Claude provider.
 - `src/pages/`, `src/components/`: the UI (React, Tailwind, shadcn/ui components).
+
+## Tasks from Relationship Tracker follow-ups
+
+A contact page in the Relationship Tracker has **Create task in FSI Projects**. It opens this app
+at `/?newTask=followup&title=...&due=...&owner=...&contact=...&org=...&link=...&note=...`, and the
+app shows the new-task form with those values filled in and the project left blank, so you always
+choose the project. Nothing is saved until you press Save. The request survives the Microsoft
+sign-in redirect for that browser tab (`src/integrations/relationships/followUp.ts`).
